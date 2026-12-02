@@ -11,7 +11,7 @@ import (
 
 // RunUsageReport opens the usage database and prints a daily summary per user.
 func RunUsageReport(dbPath string, days int) {
-	db, err := sql.Open("sqlite", dbPath+"?mode=ro&_busy_timeout=5000")
+	db, err := sql.Open("sqlite", sqliteReadDSN(dbPath))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error opening usage db: %v\n", err)
 		os.Exit(1)
@@ -174,7 +174,7 @@ func printUserSummary(db *sql.DB, days int) {
 
 // RunModelReport prints a per-model breakdown.
 func RunModelReport(dbPath string, days int) {
-	db, err := sql.Open("sqlite", dbPath+"?mode=ro&_busy_timeout=5000")
+	db, err := sql.Open("sqlite", sqliteReadDSN(dbPath))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error opening usage db: %v\n", err)
 		os.Exit(1)

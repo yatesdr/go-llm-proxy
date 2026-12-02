@@ -510,6 +510,12 @@ func (h *MessagesHandler) serveAutoMode(w http.ResponseWriter, r *http.Request, 
 
 	dr, status, err := h.callDecision(ctx, r, chosen, payload)
 	if err != nil {
+		if r.Context().Err() != nil {
+			// Client disconnected while the decision call was in flight; don't
+			// fall back into the normal pipeline for an already-canceled request.
+			slog.Debug("auto mode decision canceled by client", "model", decision.Name, "error", err)
+			return true, ""
+		}
 		slog.Warn("auto mode decision call failed", "model", decision.Name, "error", err)
 		logDecision("upstream error", severityScore{}, 0)
 		return false, decision.Name
