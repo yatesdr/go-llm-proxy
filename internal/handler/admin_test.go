@@ -722,6 +722,39 @@ log_metrics: true
 	}
 }
 
+func TestCookieShadowingFromLegacyPathDoesNotBreakLogin(t *testing.T) {
+	h, _, _ := newAdminTestHandler(t)
+	validToken := h.sessions.createWithScope(scopeAll)
+
+	// Simulate a browser sending a stale pre-v0.8.0 Path=/admin cookie before
+	// the new valid Path=/ cookie (RFC 6265 longest-path-first ordering).
+	r := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
+	r.AddCookie(&http.Cookie{Name: adminCookieName, Value: "stale-old-token"})
+	r.AddCookie(&http.Cookie{Name: adminCookieName, Value: validToken})
+	if !h.authed(r) {
+		t.Fatal("stale duplicate admin_auth cookie must not shadow a valid session cookie")
+	}
+
+	// HandleLogin must also expire legacy /admin and /usage cookie paths.
+	form := url.Values{"password": {"hunter2"}}
+	rl := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(form.Encode()))
+	rl.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	h.HandleLogin(w, rl)
+	clearedAdmin, clearedUsage := false, false
+	for _, c := range w.Result().Cookies() {
+		if c.Name == adminCookieName && c.Path == "/admin" && c.MaxAge < 0 {
+			clearedAdmin = true
+		}
+		if c.Name == dashboardCookieName && c.Path == "/usage" && c.MaxAge < 0 {
+			clearedUsage = true
+		}
+	}
+	if !clearedAdmin || !clearedUsage {
+		t.Fatalf("HandleLogin should clear legacy paths: clearedAdmin=%v clearedUsage=%v", clearedAdmin, clearedUsage)
+	}
+}
+
 func TestModelsMutateAutoMode(t *testing.T) {
 	h, cs, _ := newAdminTestHandler(t)
 	post := func(payload map[string]any) *httptest.ResponseRecorder {

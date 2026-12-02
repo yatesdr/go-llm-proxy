@@ -96,36 +96,39 @@ func (h *AdminHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		h.renderLogin(w, "Incorrect password")
 		return
 	}
-	// If upgrading from a usage-only session, revoke the old token first.
-	if old, err := r.Cookie(dashboardCookieName); err == nil {
-		h.sessions.revoke(old.Value)
+	// Revoke any prior session tokens carried in cookies before issuing a fresh one.
+	for _, c := range r.Cookies() {
+		if c.Name == adminCookieName || c.Name == dashboardCookieName {
+			h.sessions.revoke(c.Value)
+		}
 	}
 	token := h.sessions.createWithScope(scopeAll)
 	if token == "" {
 		httputil.WriteError(w, http.StatusInternalServerError, "session creation failed")
 		return
 	}
+	clearLegacyPathCookies(w, r, h.rl)
 	h.setCookie(w, r, token)
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
 // HandleLogout revokes the caller's session and clears both admin and usage cookies.
 func (h *AdminHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	for _, name := range []string{adminCookieName, dashboardCookieName} {
-		if cookie, err := r.Cookie(name); err == nil {
-			h.sessions.revoke(cookie.Value)
+	for _, c := range r.Cookies() {
+		if c.Name == adminCookieName || c.Name == dashboardCookieName {
+			h.sessions.revoke(c.Value)
 		}
 	}
 	clearAuthCookies(w, r, h.rl)
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }
 
-func clearAuthCookies(w http.ResponseWriter, r *http.Request, rl *ratelimit.RateLimiter) {
+// clearLegacyPathCookies expires pre-v0.8.0 path-scoped cookies (/admin and
+// /usage) so browsers don't send a stale duplicate cookie ahead of Path=/.
+func clearLegacyPathCookies(w http.ResponseWriter, r *http.Request, rl *ratelimit.RateLimiter) {
 	sec := requestIsTLS(r, rl)
 	for _, c := range []struct{ name, path string }{
-		{adminCookieName, "/"},
 		{adminCookieName, "/admin"},
-		{dashboardCookieName, "/"},
 		{dashboardCookieName, "/usage"},
 	} {
 		http.SetCookie(w, &http.Cookie{
@@ -140,14 +143,36 @@ func clearAuthCookies(w http.ResponseWriter, r *http.Request, rl *ratelimit.Rate
 	}
 }
 
-func (h *AdminHandler) authed(r *http.Request) bool {
-	if cookie, err := r.Cookie(adminCookieName); err == nil && h.sessions.validateScope(cookie.Value, scopeAdmin) {
-		return true
+func clearAuthCookies(w http.ResponseWriter, r *http.Request, rl *ratelimit.RateLimiter) {
+	clearLegacyPathCookies(w, r, rl)
+	sec := requestIsTLS(r, rl)
+	for _, name := range []string{adminCookieName, dashboardCookieName} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     "/",
+			HttpOnly: true,
+			SameSite: http.SameSiteStrictMode,
+			Secure:   sec,
+			MaxAge:   -1,
+		})
 	}
-	if cookie, err := r.Cookie(dashboardCookieName); err == nil && h.sessions.validateScope(cookie.Value, scopeAdmin) {
-		return true
+}
+
+// hasValidSessionCookie checks every matching auth cookie on the request
+// (not just the first) so a stale legacy path-scoped cookie can never shadow
+// a valid Path=/ session cookie.
+func hasValidSessionCookie(r *http.Request, sessions *SessionStore, required sessionScope) bool {
+	for _, c := range r.Cookies() {
+		if (c.Name == adminCookieName || c.Name == dashboardCookieName) && sessions.validateScope(c.Value, required) {
+			return true
+		}
 	}
 	return false
+}
+
+func (h *AdminHandler) authed(r *http.Request) bool {
+	return hasValidSessionCookie(r, h.sessions, scopeAdmin)
 }
 
 func (h *AdminHandler) setCookie(w http.ResponseWriter, r *http.Request, token string) {

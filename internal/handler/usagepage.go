@@ -90,20 +90,26 @@ func (h *UsageDashboardHandler) HandleLogin(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	for _, c := range r.Cookies() {
+		if c.Name == adminCookieName || c.Name == dashboardCookieName {
+			h.sessions.revoke(c.Value)
+		}
+	}
 	token := h.sessions.createWithScope(scope)
 	if token == "" {
 		httputil.WriteError(w, http.StatusInternalServerError, "session creation failed")
 		return
 	}
+	clearLegacyPathCookies(w, r, h.rl)
 	h.setNamedCookie(w, r, cookieName, token)
 	http.Redirect(w, r, "/usage", http.StatusSeeOther)
 }
 
 // HandleLogout revokes the caller's session and clears both admin and usage cookies.
 func (h *UsageDashboardHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	for _, name := range []string{adminCookieName, dashboardCookieName} {
-		if cookie, err := r.Cookie(name); err == nil {
-			h.sessions.revoke(cookie.Value)
+	for _, c := range r.Cookies() {
+		if c.Name == adminCookieName || c.Name == dashboardCookieName {
+			h.sessions.revoke(c.Value)
 		}
 	}
 	clearAuthCookies(w, r, h.rl)
@@ -152,23 +158,11 @@ func (h *UsageDashboardHandler) ServeData(w http.ResponseWriter, r *http.Request
 }
 
 func (h *UsageDashboardHandler) checkCookie(r *http.Request) bool {
-	if cookie, err := r.Cookie(adminCookieName); err == nil && h.sessions.validateScope(cookie.Value, scopeUsage) {
-		return true
-	}
-	if cookie, err := r.Cookie(dashboardCookieName); err == nil && h.sessions.validateScope(cookie.Value, scopeUsage) {
-		return true
-	}
-	return false
+	return hasValidSessionCookie(r, h.sessions, scopeUsage)
 }
 
 func (h *UsageDashboardHandler) isAdmin(r *http.Request) bool {
-	if cookie, err := r.Cookie(adminCookieName); err == nil && h.sessions.validateScope(cookie.Value, scopeAdmin) {
-		return true
-	}
-	if cookie, err := r.Cookie(dashboardCookieName); err == nil && h.sessions.validateScope(cookie.Value, scopeAdmin) {
-		return true
-	}
-	return false
+	return hasValidSessionCookie(r, h.sessions, scopeAdmin)
 }
 
 func (h *UsageDashboardHandler) setNamedCookie(w http.ResponseWriter, r *http.Request, name, token string) {
