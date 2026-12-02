@@ -244,15 +244,25 @@ func TestClientIP_TrustedProxy_XRealIP(t *testing.T) {
 }
 
 func TestClientIP_TrustedProxy_XForwardedFor(t *testing.T) {
-	rl := NewRateLimiter([]string{"127.0.0.1"})
+	rl := NewRateLimiter([]string{"127.0.0.1", "10.0.0.0/8"})
 	defer rl.Close()
 
+	// Chained trusted proxies: walk right-to-left skipping trusted 10.0.0.1.
 	r := httptest.NewRequest("GET", "/", nil)
 	r.RemoteAddr = "127.0.0.1:12345"
 	r.Header.Set("X-Forwarded-For", "203.0.113.50, 10.0.0.1")
 
 	if got := ClientIP(rl, r); got != "203.0.113.50" {
-		t.Fatalf("expected 203.0.113.50 (first in chain), got: %q", got)
+		t.Fatalf("expected 203.0.113.50 (rightmost untrusted IP), got: %q", got)
+	}
+
+	// Spoofed leftmost X-Forwarded-For entry cannot bypass rate limiting.
+	r2 := httptest.NewRequest("GET", "/", nil)
+	r2.RemoteAddr = "127.0.0.1:12345"
+	r2.Header.Set("X-Forwarded-For", "198.51.100.99, 203.0.113.50")
+
+	if got := ClientIP(rl, r2); got != "203.0.113.50" {
+		t.Fatalf("expected rightmost untrusted IP 203.0.113.50, got spoofed: %q", got)
 	}
 }
 

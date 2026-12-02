@@ -154,7 +154,7 @@ func (h *CountTokensHandler) proxyNative(ctx context.Context, w http.ResponseWri
 		return
 	}
 	if resp.StatusCode >= 400 {
-		slog.Error("count_tokens upstream error", "status", resp.StatusCode, "body", string(respBody))
+		slog.Error("count_tokens upstream error", "status", resp.StatusCode, "body", scrubErrorBodyForLog(respBody))
 		writeUpstreamFailure(w, resp.Header, resp.StatusCode, respBody, true)
 		return
 	}

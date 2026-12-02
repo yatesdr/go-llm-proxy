@@ -165,9 +165,9 @@ func (h *ResponsesHandler) HandleCompact(w http.ResponseWriter, r *http.Request)
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, api.MaxResponseBodySize))
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamErrorReadBytes))
 		slog.Error("compact upstream returned error",
-			"model", req.Model, "status", resp.StatusCode, "body", string(errBody))
+			"model", req.Model, "status", resp.StatusCode, "body", scrubErrorBodyForLog(errBody))
 		writeUpstreamError(w, classifyUpstreamError(resp.StatusCode, errBody, resp.Header))
 		logUsage(h.usage, usageLogInput{
 			startTime: startTime, statusCode: resp.StatusCode, keyName: keyName, keyHash: keyHash,

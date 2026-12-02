@@ -32,7 +32,7 @@ func ProbeBackendForModel(backendURL, apiKey, backendType, modelForDetection str
 // ProbeBackendForModelWithAuth is like ProbeBackendForModel, using optional
 // upstream auth header name and scheme overrides.
 func ProbeBackendForModelWithAuth(backendURL, apiKey, backendType, authHeaderName, authScheme, modelForDetection string) ProbeResult {
-	client := httputil.NewHTTPClient()
+	client := httputil.NewProbeHTTPClient()
 	client.Timeout = 10 * time.Second
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse

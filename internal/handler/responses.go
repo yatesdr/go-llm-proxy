@@ -294,9 +294,9 @@ func (h *ResponsesHandler) tryNativePassthrough(ctx context.Context, disarm func
 
 	// For error responses, send a cleaned error with the right status/code.
 	if resp.StatusCode >= 400 {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, api.MaxResponseBodySize))
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamErrorReadBytes))
 		slog.Error("upstream returned error (native passthrough)",
-			"model", modelName, "status", resp.StatusCode, "body", string(errBody))
+			"model", modelName, "status", resp.StatusCode, "body", scrubErrorBodyForLog(errBody))
 		writeUpstreamError(w, classifyUpstreamError(resp.StatusCode, errBody, resp.Header))
 		logUsage(h.usage, usageLogInput{
 			startTime: startTime, statusCode: resp.StatusCode, keyName: keyName, keyHash: keyHash,

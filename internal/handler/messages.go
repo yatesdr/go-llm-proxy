@@ -273,9 +273,9 @@ func (h *MessagesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, api.MaxResponseBodySize))
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamErrorReadBytes))
 		slog.Error("upstream returned error for translated messages request",
-			"model", req.Model, "status", resp.StatusCode, "body", string(errBody))
+			"model", req.Model, "status", resp.StatusCode, "body", scrubErrorBodyForLog(errBody))
 
 		// Never forward raw backend error bodies: they may contain internal
 		// URLs, backend API keys, or infrastructure details. The message is

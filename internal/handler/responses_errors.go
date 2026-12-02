@@ -82,9 +82,11 @@ func upstreamMessage(body []byte) string {
 	return string(body)
 }
 
-// cleanUpstreamMessage removes URLs and IP addresses (internal backend
-// addresses must not reach clients), collapses whitespace and bounds length.
+// cleanUpstreamMessage removes URLs, IP addresses, and credential-looking
+// strings (internal backend details must not reach clients), collapses
+// whitespace, and bounds length.
 func cleanUpstreamMessage(msg string) string {
+	msg = scrubUpstreamMessage(msg)
 	msg = urlPattern.ReplaceAllString(msg, "[url]")
 	msg = ipv4Pattern.ReplaceAllString(msg, "[host]")
 	msg = strings.TrimSpace(spacePatt.ReplaceAllString(msg, " "))

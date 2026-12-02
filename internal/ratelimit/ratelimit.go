@@ -251,12 +251,18 @@ func ClientIP(rl *RateLimiter, r *http.Request) string {
 			}
 		}
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			raw := xff
-			if i := strings.IndexByte(xff, ','); i > 0 {
-				raw = xff[:i]
-			}
-			if candidate := strings.TrimSpace(raw); net.ParseIP(candidate) != nil {
-				return candidate
+			// Walk right-to-left: trusted reverse proxies append the real peer
+			// to the right, whereas clients can spoof arbitrary leftmost entries.
+			// Return the rightmost valid IP that is not itself a trusted proxy.
+			parts := strings.Split(xff, ",")
+			for i := len(parts) - 1; i >= 0; i-- {
+				candidate := strings.TrimSpace(parts[i])
+				if net.ParseIP(candidate) == nil {
+					break
+				}
+				if !rl.isTrustedProxy(candidate) {
+					return candidate
+				}
 			}
 		}
 	}

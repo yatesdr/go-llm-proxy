@@ -149,7 +149,7 @@ func (h *AdminHandler) WorkloadProbe(w http.ResponseWriter, r *http.Request) {
 	} else {
 		key = h.storedWorkloadKey(req.Section, req.URL)
 	}
-	client := httputil.NewHTTPClient()
+	client := httputil.NewProbeHTTPClient()
 	client.Timeout = 10 * time.Second
 	if httputil.IsConnectURL(req.URL) {
 		// Ask the hub's catalog rather than probing a path through it.
@@ -167,19 +167,23 @@ func (h *AdminHandler) WorkloadProbe(w http.ResponseWriter, r *http.Request) {
 	if (req.Section == "whisper" || req.Section == "tts") && strings.HasSuffix(baseURL, "/v1") {
 		baseURL = strings.TrimSuffix(baseURL, "/v1")
 	}
-	upstream, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, baseURL+req.Path, nil)
+	upstream, err := http.NewRequestWithContext(r.Context(), http.MethodGet, baseURL+req.Path, nil)
+	if err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, "invalid probe URL")
+		return
+	}
 	if key != "" {
 		upstream.Header.Set("Authorization", "Bearer "+key)
 	}
 	resp, err := client.Do(upstream)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": scrubUpstreamMessage(err.Error())})
 		return
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
-	writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "status": resp.StatusCode, "detail": strings.TrimSpace(string(body))})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": ok, "status": resp.StatusCode, "detail": http.StatusText(resp.StatusCode)})
 }
 
 func (h *AdminHandler) storedWorkloadKey(section, target string) string {

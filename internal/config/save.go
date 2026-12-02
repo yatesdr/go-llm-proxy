@@ -105,17 +105,36 @@ func (cs *ConfigStore) mutateYAML(mutate func(root *yaml.Node) error) error {
 		return fmt.Errorf("resulting config is invalid: %w", err)
 	}
 
-	tmpPath := absPath + ".tmp"
 	// Keep the config group-readable/writable for container deployments where
 	// the app UID differs from the host user but both share the config group.
-	// The config directory still controls who can create/rename files, and 0660
-	// is stricter than the 0644 mode used by the starter config.
-	if err := os.WriteFile(tmpPath, buf.Bytes(), 0o660); err != nil {
+	// Never grant world permissions, and use a unique temp file + fsync before
+	// atomic rename.
+	const mode = os.FileMode(0o660)
+
+	tmpFile, err := os.CreateTemp(filepath.Dir(absPath), ".config-*.tmp")
+	if err != nil {
+		return fmt.Errorf("creating tmp config: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+	cleanupTmp := func() {
+		tmpFile.Close()
+		os.Remove(tmpPath)
+	}
+	if _, err := tmpFile.Write(buf.Bytes()); err != nil {
+		cleanupTmp()
 		return fmt.Errorf("writing tmp config: %w", err)
 	}
-	if err := os.Chmod(tmpPath, 0o660); err != nil {
-		os.Remove(tmpPath)
+	if err := tmpFile.Chmod(mode); err != nil {
+		cleanupTmp()
 		return fmt.Errorf("setting tmp config permissions: %w", err)
+	}
+	if err := tmpFile.Sync(); err != nil {
+		cleanupTmp()
+		return fmt.Errorf("syncing tmp config: %w", err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		os.Remove(tmpPath)
+		return fmt.Errorf("closing tmp config: %w", err)
 	}
 	if err := os.Rename(tmpPath, absPath); err != nil {
 		os.Remove(tmpPath)

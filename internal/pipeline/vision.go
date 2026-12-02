@@ -456,13 +456,11 @@ func isPrivateIP(ip net.IP) bool {
 	// platforms — treat as loopback.
 	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsPrivate() ||
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() {
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() {
 		return true
 	}
 	// IsPrivate() covers RFC 1918 and ULA (fc00::/7). Explicit ranges below
-	// cover AWS/GCP/Azure metadata endpoints (169.254.169.254 is inside
-	// 169.254.0.0/16, which IsLinkLocalUnicast already catches) plus
-	// carrier-grade NAT.
+	// cover additional non-public, reserved, and translation prefixes.
 	for _, cidr := range extraPrivateCIDRs {
 		if cidr.Contains(ip) {
 			return true
@@ -473,8 +471,14 @@ func isPrivateIP(ip net.IP) bool {
 
 var extraPrivateCIDRs = func() []*net.IPNet {
 	ranges := []string{
-		"100.64.0.0/10", // carrier-grade NAT (RFC 6598)
-		"::/128",        // unspecified (defense-in-depth; IsUnspecified covers this too)
+		"0.0.0.0/8",      // "this network" (RFC 1122; Linux routes to loopback)
+		"100.64.0.0/10",  // carrier-grade NAT (RFC 6598)
+		"192.0.0.0/24",   // IETF protocol assignments (RFC 6890)
+		"198.18.0.0/15",  // benchmarking (RFC 2544)
+		"240.0.0.0/4",    // reserved for future use (RFC 1112)
+		"::/128",         // unspecified (defense-in-depth; IsUnspecified covers this too)
+		"64:ff9b::/96",   // NAT64 well-known prefix (RFC 6052)
+		"2002::/16",      // 6to4 (RFC 3056)
 	}
 	out := make([]*net.IPNet, 0, len(ranges))
 	for _, cidr := range ranges {

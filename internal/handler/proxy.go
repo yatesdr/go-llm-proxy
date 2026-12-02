@@ -314,9 +314,9 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	httputil.SetSecurityHeaders(w)
 
 	if resp.StatusCode >= 400 {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, api.MaxResponseBodySize))
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamErrorReadBytes))
 		slog.Error("upstream returned error", "model", modelName, "status", resp.StatusCode,
-			"body", string(errBody))
+			"body", scrubErrorBodyForLog(errBody))
 		if model.Type == config.BackendAnthropic {
 			httputil.WriteError(w, resp.StatusCode, fmt.Sprintf("backend returned HTTP %d", resp.StatusCode))
 		} else {

@@ -600,20 +600,24 @@ func TestOriginMatches(t *testing.T) {
 	r.Host = "admin.test"
 
 	r.Header.Set("Origin", "http://admin.test")
-	if !originMatches(r) {
+	if !originMatches(r, nil) {
 		t.Error("same origin should match")
 	}
+	r.Header.Set("Origin", "https://admin.test")
+	if originMatches(r, nil) {
+		t.Error("scheme mismatch should not match")
+	}
 	r.Header.Set("Origin", "http://evil.com")
-	if originMatches(r) {
+	if originMatches(r, nil) {
 		t.Error("cross origin should not match")
 	}
 	r.Header.Del("Origin")
 	r.Header.Set("Referer", "http://admin.test/admin/users")
-	if !originMatches(r) {
+	if !originMatches(r, nil) {
 		t.Error("referer same-host should match")
 	}
 	r.Header.Del("Referer")
-	if originMatches(r) {
+	if originMatches(r, nil) {
 		t.Error("no origin/referer should not match")
 	}
 }

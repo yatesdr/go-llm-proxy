@@ -85,9 +85,9 @@ func (p *ProxyHandler) handleAnthropicChat(
 		w.Header().Set("Request-Id", requestID)
 	}
 	if resp.StatusCode >= 400 {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, api.MaxResponseBodySize))
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxUpstreamErrorReadBytes))
 		slog.Error("anthropic backend returned error for chat completions",
-			"model", modelName, "status", resp.StatusCode, "body", string(errBody))
+			"model", modelName, "status", resp.StatusCode, "body", scrubErrorBodyForLog(errBody))
 		httputil.WriteError(w, resp.StatusCode, fmt.Sprintf("backend returned HTTP %d", resp.StatusCode))
 		logUsage(p.usage, usageLogInput{
 			startTime: startTime, statusCode: resp.StatusCode,

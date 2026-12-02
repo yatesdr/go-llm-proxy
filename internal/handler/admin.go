@@ -75,6 +75,7 @@ func (h *AdminHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusTooManyRequests, "too many attempts")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	if err := r.ParseForm(); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "bad request")
 		return
@@ -162,7 +163,7 @@ func (h *AdminHandler) RequireAPI(inner http.HandlerFunc) http.HandlerFunc {
 			httputil.WriteError(w, http.StatusUnauthorized, "not authenticated")
 			return
 		}
-		if r.Method == http.MethodPost && !originMatches(r) {
+		if r.Method == http.MethodPost && !originMatches(r, h.rl) {
 			httputil.WriteError(w, http.StatusForbidden, "cross-origin request rejected")
 			return
 		}
@@ -171,9 +172,9 @@ func (h *AdminHandler) RequireAPI(inner http.HandlerFunc) http.HandlerFunc {
 }
 
 // originMatches returns true when the request's Origin or Referer header's
-// host matches the request Host. A request with neither header set (e.g.
-// curl) is rejected.
-func originMatches(r *http.Request) bool {
+// host and scheme match the request Host and TLS state. A request with neither
+// header set (e.g. curl) is rejected.
+func originMatches(r *http.Request, rl *ratelimit.RateLimiter) bool {
 	raw := r.Header.Get("Origin")
 	if raw == "" {
 		raw = r.Header.Get("Referer")
@@ -185,10 +186,14 @@ func originMatches(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	if u.Host == "" {
+	if u.Host == "" || u.Host != r.Host {
 		return false
 	}
-	return u.Host == r.Host
+	wantScheme := "http"
+	if requestIsTLS(r, rl) {
+		wantScheme = "https"
+	}
+	return u.Scheme == wantScheme
 }
 
 // decodeJSONBody decodes a small JSON body into dst. Bodies larger than
@@ -319,8 +324,8 @@ const adminConfirmModalHTML = `<div id="confirmModal" class="modal-backdrop" onc
 // adminClientJS contains shared client helpers used by every tab.
 func adminClientJS() string {
 	return `
-function esc(s){var d=document.createElement("div");d.textContent=s==null?"":String(s);return d.innerHTML;}
-function escAttr(s){ return esc(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
+function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
+function escAttr(s){return String(s==null?"":s).replace(/\\/g,"\\\\").replace(/'/g,"\\'").replace(/\r/g,"\\r").replace(/\n/g,"\\n").replace(/&/g,"&amp;").replace(/"/g,"\\&quot;").replace(/</g,"\\u003c").replace(/>/g,"\\u003e");}
 function flash(msg, kind){
   var bar = document.getElementById("flashBar");
   if(!bar){

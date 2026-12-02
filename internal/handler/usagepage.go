@@ -45,13 +45,14 @@ func (h *UsageDashboardHandler) HandleLogin(w http.ResponseWriter, r *http.Reque
 		httputil.WriteError(w, http.StatusTooManyRequests, "too many attempts")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	if err := r.ParseForm(); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "bad request")
 		return
 	}
 	password := r.FormValue("password")
 	cfg := h.config.Get()
-	if !constantTimeEqual(password, cfg.UsageDashboardPassword) {
+	if cfg.UsageDashboardPassword == "" || !constantTimeEqual(password, cfg.UsageDashboardPassword) {
 		h.rl.RecordFailure(ip)
 		h.renderLogin(w, "Incorrect password")
 		return
@@ -364,7 +365,7 @@ function fmtNum(n){
 	if(typeof n!=="number")return String(n);
 	return n.toLocaleString();
 }
-function esc(s){var d=document.createElement("div");d.textContent=s;return d.innerHTML;}
+function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
 function tableFilter(inputId,bodyId){
 	var inp=document.getElementById(inputId);
 	if(!inp)return;
@@ -410,7 +411,7 @@ const fontLinks = `<link rel="stylesheet" href="https://fonts.googleapis.com/css
 
 // cspWithFonts is the Content-Security-Policy for HTML pages, permitting
 // inline styles/scripts plus the Google Fonts hosts and same-origin fetches.
-const cspWithFonts = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'"
+const cspWithFonts = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 func dashboardCSS() string {
 	return `*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}

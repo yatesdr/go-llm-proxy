@@ -133,13 +133,21 @@ func parseUpstreamError(body []byte) upstreamErrorInfo {
 	return info
 }
 
+const maxUpstreamErrorReadBytes = 64 << 10 // cap upstream error body reads to 64 KB
+
 var (
-	scrubURLRe    = regexp.MustCompile(`(?i)\b(?:https?|wss?|ftp)://[^\s"'<>)]+`)
+	scrubURLRe    = regexp.MustCompile(`(?i)\b(?:https?|wss?|ftp|connect)://[^\s"'<>)]+`)
 	scrubHostRe   = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{2,5})?\b`)
 	scrubBearerRe = regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}`)
-	scrubKeyRe    = regexp.MustCompile(`\b(?:sk|pk|rk|key|tok|tvly|ghp|xox[a-z])[-_][A-Za-z0-9_-]{8,}`)
+	scrubKeyRe    = regexp.MustCompile(`\b(?:sk|pk|rk|key|tok|tvly|ghp|dy|xox[a-z])[-_][A-Za-z0-9_-]{8,}`)
 	scrubKVRe     = regexp.MustCompile(`(?i)(api[_-]?key|authorization|secret|token|password)(["']?\s*[:=]\s*["']?)[^\s"',}]+`)
 )
+
+// scrubErrorBodyForLog strips credentials, internal URLs, and IP addresses from
+// an upstream error body before logging, keeping log lines bounded.
+func scrubErrorBodyForLog(body []byte) string {
+	return scrubUpstreamMessage(string(body))
+}
 
 // scrubUpstreamMessage removes URLs, IPv4 addresses and credential-looking
 // strings from a backend error message and bounds its length.

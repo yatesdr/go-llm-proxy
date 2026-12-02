@@ -1,9 +1,11 @@
 package httputil
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -33,6 +35,62 @@ import (
 // is deliberately separate and never goes through here.
 func NewHTTPClient() *http.Client {
 	return newClient(0)
+}
+
+// NewProbeHTTPClient returns an HTTP client for admin backend/workload probes.
+// Unlike NewHTTPClient, its dialer blocks cloud metadata and link-local IP
+// ranges (169.254.0.0/16, fe80::/10, fd00:ec2::254) at connection time while
+// still allowing loopback and RFC1918 addresses for local inference servers.
+func NewProbeHTTPClient() *http.Client {
+	return &http.Client{
+		Transport: probeTransport(),
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+var (
+	probeOnce sync.Once
+	probeRT   http.RoundTripper
+	awsIMDSv6 = func() *net.IPNet {
+		_, n, _ := net.ParseCIDR("fd00:ec2::254/128")
+		return n
+	}()
+)
+
+func probeTransport() http.RoundTripper {
+	probeOnce.Do(func() {
+		probeRT = &connectRoundTripper{base: &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   10 * time.Second,
+				KeepAlive: 30 * time.Second,
+				Control: func(network, address string, c syscall.RawConn) error {
+					host, _, err := net.SplitHostPort(address)
+					if err != nil {
+						return fmt.Errorf("invalid dial address %q", address)
+					}
+					ip := net.ParseIP(host)
+					if ip == nil {
+						return fmt.Errorf("unparseable IP %q", host)
+					}
+					if v4 := ip.To4(); v4 != nil {
+						ip = v4
+					}
+					if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || (awsIMDSv6 != nil && awsIMDSv6.Contains(ip)) {
+						return fmt.Errorf("probing link-local or metadata address %s is not permitted", ip)
+					}
+					return nil
+				},
+			}).DialContext,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ExpectContinueTimeout: 1 * time.Second,
+			IdleConnTimeout:       30 * time.Second,
+			MaxIdleConns:          16,
+		}}
+	})
+	return probeRT
 }
 
 // NewHTTPClientWithResponseHeaderTimeout returns a client whose transport also

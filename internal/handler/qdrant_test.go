@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -131,5 +132,65 @@ func TestQdrantHandler_AllowsOperationalRoutes(t *testing.T) {
 	}
 	if gotMethod != http.MethodPut {
 		t.Errorf("upstream method: %q", gotMethod)
+	}
+}
+
+func TestQdrantHandler_IsolationHardening(t *testing.T) {
+	var lastBody map[string]any
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lastBody = nil
+		_ = json.NewDecoder(r.Body).Decode(&lastBody)
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"result":"ok"}`))
+	}))
+	defer upstream.Close()
+
+	cfg := &config.Config{
+		Services: config.ServicesConfig{
+			Qdrant: &config.QdrantConfig{
+				Backend: upstream.URL,
+				AppKeys: []config.AppKeyConfig{{Name: "tenant-a", Key: "k"}},
+			},
+		},
+	}
+	h := NewQdrantHandler(config.NewTestConfigStore(cfg), nil)
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(auth.WithAppKeyContext(req.Context(), &config.AppKeyConfig{Name: "tenant-a", Key: "k"}))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+
+	// 1. Malformed JSON fails closed (400), never forwarded raw.
+	if w := do(http.MethodPut, "/qdrant/collections/c/points", `{not-json`); w.Code != http.StatusBadRequest {
+		t.Fatalf("malformed upsert status = %d, want 400", w.Code)
+	}
+
+	// 2. Columnar batch upsert gets app injected into every payload.
+	if w := do(http.MethodPut, "/qdrant/collections/c/points", `{"batch":{"ids":[1,2],"vectors":[[0.1],[0.2]]}}`); w.Code != http.StatusOK {
+		t.Fatalf("batch upsert status = %d: %s", w.Code, w.Body.String())
+	}
+	batch := lastBody["batch"].(map[string]any)
+	payloads := batch["payloads"].([]any)
+	if len(payloads) != 2 || payloads[0].(map[string]any)["app"] != "tenant-a" || payloads[1].(map[string]any)["app"] != "tenant-a" {
+		t.Fatalf("batch payloads missing tenant-a: %#v", payloads)
+	}
+
+	// 3. Delete by point IDs is rejected (prevents cross-tenant deletion).
+	if w := do(http.MethodPost, "/qdrant/collections/c/points/delete", `{"points":[1,2]}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("delete by IDs status = %d, want 400", w.Code)
+	}
+
+	// 4. Query with nested prefetch injects app filter into both outer and prefetch stages.
+	if w := do(http.MethodPost, "/qdrant/collections/c/points/query", `{"prefetch":[{"query":[0.1]}],"query":[0.1]}`); w.Code != http.StatusOK {
+		t.Fatalf("query with prefetch status = %d: %s", w.Code, w.Body.String())
+	}
+	pf := lastBody["prefetch"].([]any)[0].(map[string]any)
+	pfFilter := pf["filter"].(map[string]any)
+	must := pfFilter["must"].([]any)
+	if len(must) != 1 || must[0].(map[string]any)["match"].(map[string]any)["value"] != "tenant-a" {
+		t.Fatalf("prefetch filter missing tenant-a: %#v", pfFilter)
 	}
 }

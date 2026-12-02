@@ -82,6 +82,23 @@ func IsConnectURL(raw string) bool {
 	return len(raw) >= len(connectScheme)+3 && strings.EqualFold(raw[:len(connectScheme)+3], connectScheme+"://")
 }
 
+// isValidConnectIdent checks that a connect:// site or service identifier
+// contains only safe path-segment characters and cannot traverse paths.
+func isValidConnectIdent(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '-' || c == '_' || c == '.'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // ParseConnectURL splits connect://<site>/<service>[/<path>] and validates it.
 // path is "" or begins with "/".
 func ParseConnectURL(raw string) (site, service, path string, err error) {
@@ -98,12 +115,23 @@ func ParseConnectURL(raw string) (site, service, path string, err error) {
 	if u.Host == "" {
 		return "", "", "", fmt.Errorf("connect URL needs a site: connect://<site>/<service>/<path>")
 	}
+	if !isValidConnectIdent(u.Host) {
+		return "", "", "", fmt.Errorf("connect URL has invalid site %q", u.Host)
+	}
 	rest := strings.TrimPrefix(u.EscapedPath(), "/")
 	service, tail, _ := strings.Cut(rest, "/")
 	if service == "" {
 		return "", "", "", fmt.Errorf("connect URL needs a service: connect://<site>/<service>/<path>")
 	}
+	if !isValidConnectIdent(service) {
+		return "", "", "", fmt.Errorf("connect URL has invalid service %q", service)
+	}
 	if tail != "" {
+		for _, seg := range strings.Split(tail, "/") {
+			if seg == ".." || strings.EqualFold(seg, "%2e%2e") || strings.EqualFold(seg, ".%2e") || strings.EqualFold(seg, "%2e.") {
+				return "", "", "", fmt.Errorf("connect URL path must not contain traversal segments")
+			}
+		}
 		path = "/" + tail
 	}
 	return u.Host, service, path, nil
@@ -116,9 +144,13 @@ func ResolveConnectURL(raw string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
 	out := Connect().URL + "/" + site + "/" + service + path
-	if i := strings.IndexByte(raw, '?'); i >= 0 {
-		out += raw[i:]
+	if u.RawQuery != "" {
+		out += "?" + u.RawQuery
 	}
 	return out, nil
 }

@@ -120,7 +120,7 @@ func sendChatCompletionsRequest(ctx context.Context, client *http.Client, chatRe
 	}
 
 	if resp.StatusCode >= 400 {
-		slog.Error("search re-send: backend error", "status", resp.StatusCode, "body", string(body))
+		slog.Error("search re-send: backend error", "status", resp.StatusCode, "body", scrubErrorBodyForLog(body))
 		return nil, fmt.Errorf("backend returned HTTP %d", resp.StatusCode)
 	}
 

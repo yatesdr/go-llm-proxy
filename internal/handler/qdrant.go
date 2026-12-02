@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -126,8 +127,13 @@ func (h *QdrantHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Apply app isolation transformations.
-	body = h.applyIsolation(qdrantPath, r.Method, body, appKey.Name)
+	// Apply app isolation transformations (fail-closed).
+	body, err = h.applyIsolation(qdrantPath, r.Method, body, appKey.Name)
+	if err != nil {
+		slog.Warn("qdrant: rejected request failing isolation check", "app", appKey.Name, "path", qdrantPath, "error", err)
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	// Build upstream URL.
 	upstreamURL := strings.TrimRight(cfg.Services.Qdrant.Backend, "/") + qdrantPath
@@ -196,111 +202,182 @@ func (h *QdrantHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyIsolation modifies request bodies to enforce app-level isolation.
-func (h *QdrantHandler) applyIsolation(path, method string, body []byte, appName string) []byte {
-	if len(body) == 0 {
-		return body
-	}
-
+// Returns an error (fail-closed) when an isolation-protected request cannot be
+// parsed or uses an unsupported selector that would bypass tenant scoping.
+func (h *QdrantHandler) applyIsolation(path, method string, body []byte, appName string) ([]byte, error) {
 	// PUT /collections/{name}/points - inject app into payloads
 	if method == http.MethodPut && putPointsPattern.MatchString(path) {
 		return h.injectAppIntoPoints(body, appName)
 	}
 
-	// POST /collections/{name}/points/search|scroll|query - inject app filter
+	// POST /collections/{name}/points/search|scroll|query|count - inject app filter
 	if method == http.MethodPost && searchPattern.MatchString(path) {
-		return h.injectAppFilter(body, appName)
+		return h.injectAppFilter(body, appName, false)
 	}
 
-	// POST /collections/{name}/points/delete - inject app filter
+	// POST /collections/{name}/points/delete - require filter-only delete with app filter
 	if method == http.MethodPost && deletePointsPattern.MatchString(path) {
-		return h.injectAppFilter(body, appName)
+		return h.injectAppFilter(body, appName, true)
 	}
 
-	return body
+	return body, nil
 }
 
-// injectAppIntoPoints adds "app" field to each point's payload.
-func (h *QdrantHandler) injectAppIntoPoints(body []byte, appName string) []byte {
+// injectAppIntoPoints adds "app" field to each point's payload (supporting both
+// the standard "points" array and Qdrant's columnar "batch" upsert format).
+func (h *QdrantHandler) injectAppIntoPoints(body []byte, appName string) ([]byte, error) {
+	if len(body) == 0 {
+		return nil, fmt.Errorf("empty points request body")
+	}
 	var req map[string]any
 	if err := json.Unmarshal(body, &req); err != nil {
-		slog.Warn("qdrant: failed to parse points request for isolation", "error", err)
-		return body
+		return nil, fmt.Errorf("invalid JSON in points request")
 	}
 
-	points, ok := req["points"].([]any)
-	if !ok {
-		return body
-	}
-
-	modified := false
-	for _, p := range points {
-		point, ok := p.(map[string]any)
+	if rawPoints, hasPoints := req["points"]; hasPoints {
+		points, ok := rawPoints.([]any)
 		if !ok {
-			continue
+			return nil, fmt.Errorf("points field must be an array")
 		}
-
-		payload, ok := point["payload"].(map[string]any)
-		if !ok {
-			// Create payload if not present.
-			payload = make(map[string]any)
-			point["payload"] = payload
+		for _, p := range points {
+			point, ok := p.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("each point must be an object")
+			}
+			payload, ok := point["payload"].(map[string]any)
+			if !ok {
+				payload = make(map[string]any)
+				point["payload"] = payload
+			}
+			payload["app"] = appName
 		}
-
-		payload["app"] = appName
-		modified = true
+		newBody, err := json.Marshal(req)
+		if err != nil {
+			return nil, fmt.Errorf("failed to serialize isolated points request")
+		}
+		slog.Debug("qdrant: injected app into points", "app", appName, "count", len(points))
+		return newBody, nil
 	}
 
-	if !modified {
-		return body
+	if rawBatch, hasBatch := req["batch"]; hasBatch {
+		batch, ok := rawBatch.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("batch field must be an object")
+		}
+		ids, ok := batch["ids"].([]any)
+		if !ok {
+			return nil, fmt.Errorf("batch.ids must be an array")
+		}
+		var payloads []any
+		if rawPayloads, exists := batch["payloads"]; exists && rawPayloads != nil {
+			pSlice, ok := rawPayloads.([]any)
+			if !ok || len(pSlice) != len(ids) {
+				return nil, fmt.Errorf("batch.payloads must be an array matching batch.ids length")
+			}
+			payloads = pSlice
+		} else {
+			payloads = make([]any, len(ids))
+		}
+		for i := range ids {
+			payload, ok := payloads[i].(map[string]any)
+			if !ok {
+				payload = make(map[string]any)
+				payloads[i] = payload
+			}
+			payload["app"] = appName
+		}
+		batch["payloads"] = payloads
+		newBody, err := json.Marshal(req)
+		if err != nil {
+			return nil, fmt.Errorf("failed to serialize isolated batch request")
+		}
+		slog.Debug("qdrant: injected app into batch", "app", appName, "count", len(ids))
+		return newBody, nil
+	}
+
+	return nil, fmt.Errorf("points upsert must contain a points array or batch object")
+}
+
+// injectAppFilter adds a filter clause to restrict operations to the app's data.
+// When isDelete is true, raw ID-based deletion ("points") is rejected so tenants
+// cannot delete another app's points by ID. Nested "prefetch" stages are also
+// scoped recursively.
+func (h *QdrantHandler) injectAppFilter(body []byte, appName string, isDelete bool) ([]byte, error) {
+	if len(body) == 0 {
+		body = []byte("{}")
+	}
+	var req map[string]any
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, fmt.Errorf("invalid JSON in qdrant request")
+	}
+
+	if isDelete {
+		if _, hasIDs := req["points"]; hasIDs {
+			return nil, fmt.Errorf("delete by point IDs is not allowed; use a filter instead")
+		}
+	}
+
+	addAppFilterToObject(req, appName)
+	if prefetch, exists := req["prefetch"]; exists && prefetch != nil {
+		if err := injectAppFilterIntoPrefetch(prefetch, appName); err != nil {
+			return nil, err
+		}
 	}
 
 	newBody, err := json.Marshal(req)
 	if err != nil {
-		slog.Warn("qdrant: failed to re-marshal points request", "error", err)
-		return body
+		return nil, fmt.Errorf("failed to serialize isolated qdrant request")
 	}
 
-	slog.Debug("qdrant: injected app into points", "app", appName, "count", len(points))
-	return newBody
+	slog.Debug("qdrant: injected app filter", "app", appName)
+	return newBody, nil
 }
 
-// injectAppFilter adds a filter clause to restrict results to the app's data.
-func (h *QdrantHandler) injectAppFilter(body []byte, appName string) []byte {
-	var req map[string]any
-	if err := json.Unmarshal(body, &req); err != nil {
-		slog.Warn("qdrant: failed to parse search request for isolation", "error", err)
-		return body
-	}
-
+func addAppFilterToObject(obj map[string]any, appName string) {
 	appFilter := map[string]any{
 		"key": "app",
 		"match": map[string]any{
 			"value": appName,
 		},
 	}
-
-	filter, exists := req["filter"].(map[string]any)
+	filter, exists := obj["filter"].(map[string]any)
 	if !exists {
-		// No existing filter - create one with just the app filter.
-		req["filter"] = map[string]any{
+		obj["filter"] = map[string]any{
 			"must": []any{appFilter},
 		}
-	} else {
-		// Existing filter - add app filter to must clause.
-		must, ok := filter["must"].([]any)
-		if !ok {
-			must = []any{}
+		return
+	}
+	must, ok := filter["must"].([]any)
+	if !ok {
+		must = []any{}
+	}
+	must = append(must, appFilter)
+	filter["must"] = must
+}
+
+func injectAppFilterIntoPrefetch(prefetch any, appName string) error {
+	switch p := prefetch.(type) {
+	case map[string]any:
+		addAppFilterToObject(p, appName)
+		if nested, exists := p["prefetch"]; exists && nested != nil {
+			return injectAppFilterIntoPrefetch(nested, appName)
 		}
-		must = append(must, appFilter)
-		filter["must"] = must
+		return nil
+	case []any:
+		for _, item := range p {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return fmt.Errorf("prefetch entries must be objects")
+			}
+			addAppFilterToObject(m, appName)
+			if nested, exists := m["prefetch"]; exists && nested != nil {
+				if err := injectAppFilterIntoPrefetch(nested, appName); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("prefetch must be an object or array of objects")
 	}
-
-	newBody, err := json.Marshal(req)
-	if err != nil {
-		slog.Warn("qdrant: failed to re-marshal search request", "error", err)
-		return body
-	}
-
-	slog.Debug("qdrant: injected app filter", "app", appName)
-	return newBody
 }

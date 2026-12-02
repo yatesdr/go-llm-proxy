@@ -473,7 +473,7 @@ var PROXY_URL = PROXY_ORIGIN + "/v1";
   }
 })();
 
-function esc(s){ var d=document.createElement("div"); d.textContent=s; return d.innerHTML; }
+function esc(s){ return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
 function copyText(txt, btn){
   function done(){ if(btn){ var t = btn.innerHTML; btn.innerHTML = "&check;"; setTimeout(function(){ btn.innerHTML = t; }, 1200); } }
   if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(done); return; }

@@ -25,7 +25,11 @@ func TestResolveConnectURL(t *testing.T) {
 			t.Errorf("ResolveConnectURL(%q) = %q, %v; want %q", c.in, got, err, c.want)
 		}
 	}
-	for _, bad := range []string{"connect://", "connect://site-a", "connect://site-a/", "connect:///glm/v1", "connect://u:p@site-a/glm"} {
+	for _, bad := range []string{
+		"connect://", "connect://site-a", "connect://site-a/", "connect:///glm/v1", "connect://u:p@site-a/glm",
+		"connect://../v1/catalog", "connect://site-a/../other", "connect://site-a/glm/../../v1/catalog",
+		"connect://site-a:8080/glm/v1",
+	} {
 		if _, err := ResolveConnectURL(bad); err == nil {
 			t.Errorf("ResolveConnectURL(%q) should fail", bad)
 		}
