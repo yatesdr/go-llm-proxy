@@ -784,3 +784,34 @@ func TestModelsMutateAutoMode(t *testing.T) {
 		t.Fatalf("clear: %d, auto_mode %+v", w.Code, cs.Get().AutoMode)
 	}
 }
+
+func TestUsersMutateDetailedMetrics(t *testing.T) {
+	h, cs, _ := newAdminTestHandler(t)
+	post := func(payload map[string]any) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(payload)
+		w := httptest.NewRecorder()
+		h.RequireAPI(h.UsersMutate).ServeHTTP(w, authedRequest(t, h, http.MethodPost, "/admin/users/mutate", body))
+		return w
+	}
+
+	kh := config.KeyHash("sk-first")
+	if w := post(map[string]any{"action": "update_detailed_metrics", "key_hash": kh, "detailed_metrics": true}); w.Code != http.StatusOK {
+		t.Fatalf("enable detailed_metrics: %d %s", w.Code, w.Body.String())
+	}
+	if !cs.Get().Keys[0].DetailedMetrics {
+		t.Fatal("expected detailed_metrics=true after enable")
+	}
+
+	w := httptest.NewRecorder()
+	h.RequireAPI(h.UsersData).ServeHTTP(w, authedRequest(t, h, http.MethodGet, "/admin/users/data", nil))
+	if !strings.Contains(w.Body.String(), `"detailed_metrics":true`) {
+		t.Fatalf("users data missing detailed_metrics=true: %s", w.Body.String())
+	}
+
+	if w := post(map[string]any{"action": "update_detailed_metrics", "key_hash": kh, "detailed_metrics": false}); w.Code != http.StatusOK {
+		t.Fatalf("disable detailed_metrics: %d %s", w.Code, w.Body.String())
+	}
+	if cs.Get().Keys[0].DetailedMetrics {
+		t.Fatal("expected detailed_metrics=false after disable")
+	}
+}

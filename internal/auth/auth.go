@@ -79,6 +79,11 @@ func extractToken(r *http.Request) string {
 // hash, with the actual byte check done via subtle.ConstantTimeCompare.
 // Total time is proportional to len(cfg.Keys) regardless of whether any
 // key matches.
+// MatchKey validates token against cfg.Keys using constant-time comparison.
+func MatchKey(cfg *config.Config, token string) *config.KeyConfig {
+	return findKey(cfg, token)
+}
+
 func findKey(cfg *config.Config, token string) *config.KeyConfig {
 	tokenHash := sha256.Sum256([]byte(token))
 	var matched *config.KeyConfig

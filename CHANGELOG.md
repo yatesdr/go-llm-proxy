@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.8.3 — 2026-12-02
+
+### Added
+- Standards-compliant `GET /metrics` and `GET /v1/metrics` endpoints serving Prometheus Exposition Format `0.0.4` (and structured JSON via `?format=json` or `Accept: application/json`):
+  - **Key-scoped (default):** Every API key sees strictly its own request counts, token counts, duration histograms, live in-flight count, model availability, and key-scoped `vllm:*` compatibility series — filtered to that key's allowed models with zero exposure of other keys or backend URLs.
+  - **Detailed (`detailed_metrics: true` per key, toggleable in Admin → API Keys, or Admin cookie):** Adds proxy-wide aggregate metrics, per-backend health/circuit-breaker/in-flight/latency metrics, `eidonix-connect` hub site & service slot utilization, and optional upstream engine Prometheus metrics (via per-model `metrics_path: /metrics`, e.g. Flare aggregate & per-replica metrics) with `model` and `backend` labels attached.
+
 ## v0.8.2 — 2026-12-02
 
 ### Added

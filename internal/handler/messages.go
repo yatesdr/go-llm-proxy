@@ -147,6 +147,7 @@ func (h *MessagesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		keyName = key.Name
 		keyHash = usage.HashKey(key.Key)
 	}
+	defer trackMetricsInFlight(keyHash, model.Name)()
 	startTime := time.Now()
 
 	// model.Timeout bounds the wait for the backend's response headers and,
@@ -350,6 +351,7 @@ func (h *MessagesHandler) serveNativeClassifier(w http.ResponseWriter, r *http.R
 		keyName = key.Name
 		keyHash = usage.HashKey(key.Key)
 	}
+	defer trackMetricsInFlight(keyHash, model.Name)()
 	ctx, cancel, disarm := armUntilHeaders(r.Context(), model)
 	defer cancel()
 	return h.handleNativePassthrough(ctx, disarm, w, r, body, nreq, model, keyName, keyHash, time.Now(), true)

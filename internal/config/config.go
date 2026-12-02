@@ -309,6 +309,11 @@ type ModelConfig struct {
 	// Backends spell "no reasoning" differently, so the operator supplies the
 	// fields, e.g. {chat_template_kwargs: {enable_thinking: false}}.
 	ThinkingOff map[string]any `yaml:"thinking_off,omitempty"`
+	// MetricsPath is an optional Prometheus metrics path on this model's
+	// backend(s), e.g. "/metrics" (Flare, vLLM, SGLang). When set, keys with
+	// detailed_metrics: true (or admin sessions) receive upstream engine
+	// metrics labeled by model and backend alongside proxy metrics.
+	MetricsPath string `yaml:"metrics_path,omitempty"`
 
 	// AWS Bedrock fields (only used when type: "bedrock").
 	// If api_key is set, it is sent as a Bedrock API key bearer token and the
@@ -341,6 +346,12 @@ type KeyConfig struct {
 	// MaxConcurrent caps the key's model requests in flight at once,
 	// streaming or not (0 = no limit). See auth.ConcurrencyMiddleware.
 	MaxConcurrent int `yaml:"max_concurrent,omitempty"`
+	// DetailedMetrics grants access to proxy-wide aggregate metrics, per-backend
+	// health/breaker/latency metrics, connector hub telemetry, and upstream
+	// engine metrics (e.g. Flare/vLLM) on GET /metrics and GET /v1/metrics.
+	// Without it, /metrics returns strictly key-scoped metrics for this key's
+	// own usage and allowed models.
+	DetailedMetrics bool `yaml:"detailed_metrics,omitempty"`
 	// Email and JoinKey are set on keys issued by self-service enrollment:
 	// the owner's lowercase address (one key per address) and the id of the
 	// join key it came through.
@@ -837,6 +848,11 @@ func validateConfig(cfg *Config) error {
 		case "", AuthSchemeBearer, AuthSchemeRaw:
 		default:
 			return fmt.Errorf("model %q has unknown auth_scheme %q (must be %q, %q, or omitted)", m.Name, m.AuthScheme, AuthSchemeBearer, AuthSchemeRaw)
+		}
+		if m.MetricsPath != "" {
+			if !strings.HasPrefix(m.MetricsPath, "/") || strings.ContainsAny(m.MetricsPath, " \t\r\n?#") || strings.Contains(m.MetricsPath, "..") {
+				return fmt.Errorf("model %q has invalid metrics_path %q (must be a clean path starting with /, e.g. /metrics)", m.Name, m.MetricsPath)
+			}
 		}
 
 		if d := m.Defaults; d != nil && d.ReasoningEffort != nil && strings.TrimSpace(*d.ReasoningEffort) == "" {

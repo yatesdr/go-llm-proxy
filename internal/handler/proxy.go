@@ -18,6 +18,7 @@ import (
 	"go-llm-proxy/internal/config"
 	"go-llm-proxy/internal/httputil"
 	"go-llm-proxy/internal/lb"
+	"go-llm-proxy/internal/metrics"
 	"go-llm-proxy/internal/pipeline"
 	"go-llm-proxy/internal/usage"
 )
@@ -131,6 +132,11 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = withAffinity(r, body)
 	model, releaseBackend := lb.ResolveModel(cfg, model, body)
 	defer releaseBackend()
+	if key != nil {
+		defer trackMetricsInFlight(config.KeyHash(key.Key), modelName)()
+	} else {
+		defer trackMetricsInFlight("", modelName)()
+	}
 
 	if model.Model != modelName {
 		if isMultipart {
@@ -409,17 +415,29 @@ func (p *ProxyHandler) streamRawResponse(w http.ResponseWriter, resp *http.Respo
 		}
 	}
 
+	var tokens usage.TokenUsage
+	if body := capture.bytes(); body != nil {
+		tokens = usage.ExtractTokenUsage(body, rc.model.Type, isStreaming)
+	}
+	durMS := time.Since(rc.startTime).Milliseconds()
+	observeMetrics(metrics.Observation{
+		KeyHash:      rc.keyHash,
+		Model:        rc.modelName,
+		Endpoint:     rc.endpoint,
+		Backend:      rc.model.Backend,
+		StatusCode:   resp.StatusCode,
+		InputTokens:  int64(tokens.InputTokens),
+		OutputTokens: int64(tokens.OutputTokens),
+		DurationMS:   durMS,
+	})
 	if p.usage != nil {
-		var tokens usage.TokenUsage
-		if body := capture.bytes(); body != nil {
-			tokens = usage.ExtractTokenUsage(body, rc.model.Type, isStreaming)
-		}
 		rec := usage.UsageRecord{
 			Timestamp:     rc.startTime,
 			KeyHash:       rc.keyHash,
 			KeyName:       rc.keyName,
 			Model:         rc.modelName,
 			AliasFrom:     rc.aliasFrom,
+			Backend:       rc.model.Backend,
 			Endpoint:      rc.endpoint,
 			StatusCode:    resp.StatusCode,
 			RequestBytes:  int64(len(rc.requestBody)),
@@ -427,7 +445,7 @@ func (p *ProxyHandler) streamRawResponse(w http.ResponseWriter, resp *http.Respo
 			InputTokens:   tokens.InputTokens,
 			OutputTokens:  tokens.OutputTokens,
 			TotalTokens:   tokens.TotalTokens,
-			DurationMS:    time.Since(rc.startTime).Milliseconds(),
+			DurationMS:    durMS,
 		}
 		p.usage.Log(rec)
 	}

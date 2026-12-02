@@ -321,6 +321,25 @@ func (cs *ConfigStore) UpdateKeyMaxConcurrent(keyHash string, n int) error {
 	})
 }
 
+// UpdateKeyDetailedMetrics enables or disables detailed/aggregate metrics on
+// /metrics and /v1/metrics for the key identified by keyHash.
+func (cs *ConfigStore) UpdateKeyDetailedMetrics(keyHash string, enabled bool) error {
+	fullKey := lookupKeyByHash(cs.Get(), keyHash)
+	if fullKey == "" {
+		return fmt.Errorf("key not found")
+	}
+	return cs.mutateYAML(func(root *yaml.Node) error {
+		return mutateKeyEntry(root, fullKey, func(entry *yaml.Node) error {
+			if !enabled {
+				deleteMappingValue(entry, "detailed_metrics")
+			} else {
+				setMappingValue(entry, "detailed_metrics", boolNode(true))
+			}
+			return nil
+		})
+	})
+}
+
 // RenameKey sets the friendly name for the key identified by keyHash.
 func (cs *ConfigStore) RenameKey(keyHash, newName string) error {
 	if newName == "" {
@@ -571,6 +590,9 @@ func (cs *ConfigStore) UpdateModel(originalName string, m ModelConfig) error {
 			}
 			if len(m.ExtraBody) == 0 {
 				m.ExtraBody = existing.ExtraBody
+			}
+			if m.MetricsPath == "" {
+				m.MetricsPath = existing.MetricsPath
 			}
 			break
 		}
@@ -938,6 +960,9 @@ func modelConfigNode(m ModelConfig) *yaml.Node {
 	}
 	if m.AuthScheme != "" {
 		add("auth_scheme", stringNode(m.AuthScheme))
+	}
+	if m.MetricsPath != "" {
+		add("metrics_path", stringNode(m.MetricsPath))
 	}
 	if m.Model != "" && m.Model != m.Name {
 		add("model", stringNode(m.Model))

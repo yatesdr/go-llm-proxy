@@ -26,15 +26,25 @@ type HubCatalog struct {
 type HubSite struct {
 	Name     string       `json:"name"`
 	Online   bool         `json:"online"`
+	Sessions []HubSession `json:"sessions,omitempty"`
 	Services []HubService `json:"services"`
+}
+
+// HubSession is one live connector session for a remote site.
+type HubSession struct {
+	Instance string `json:"instance,omitempty"`
+	Version  string `json:"version,omitempty"`
 }
 
 // HubService is one service a site offers.
 type HubService struct {
-	Name    string   `json:"name"`
-	Kind    string   `json:"kind"`
-	Healthy bool     `json:"healthy"`
-	Models  []string `json:"models,omitempty"`
+	Name                  string   `json:"name"`
+	Kind                  string   `json:"kind"`
+	Healthy               bool     `json:"healthy"`
+	Health                string   `json:"health,omitempty"`
+	Models                []string `json:"models,omitempty"`
+	InFlight              int      `json:"in_flight,omitempty"`
+	MaxConcurrentRequests int      `json:"max_concurrent_requests,omitempty"`
 }
 
 // FetchHubCatalog reads the catalog from the hub: the whole of it when site is

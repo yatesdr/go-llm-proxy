@@ -18,6 +18,7 @@ import (
 	"go-llm-proxy/internal/lb"
 	"go-llm-proxy/internal/mailer"
 	"go-llm-proxy/internal/mcp"
+	"go-llm-proxy/internal/metrics"
 	"go-llm-proxy/internal/pipeline"
 	"go-llm-proxy/internal/ratelimit"
 	"go-llm-proxy/internal/usage"
@@ -195,6 +196,11 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("ok"))
 	}))
+	metricsCollector := metrics.NewCollector()
+	handler.SetMetricsCollector(metricsCollector)
+	metricsHandler := handler.NewMetricsHandler(cs, metricsCollector, healthStore, uiSessions)
+	mux.Handle("GET /metrics", ratelimit.RateLimitMiddleware(rl, metricsHandler))
+	mux.Handle("GET /v1/metrics", ratelimit.RateLimitMiddleware(rl, metricsHandler))
 	if *serveConfigPage || cfg.ServeConfigGenerator {
 		configPage := handler.NewConfigPageHandler(cs, healthStore)
 		mux.Handle("GET /{$}", configPage)

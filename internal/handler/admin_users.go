@@ -21,8 +21,8 @@ func (h *AdminHandler) UsersPage(w http.ResponseWriter, r *http.Request) {
   </div>
   <div class="table-wrap">
     <table class="data-table">
-      <thead><tr><th style="width:170px">Name</th><th style="width:140px">Key</th><th>Allowed Models</th><th style="width:84px;text-align:right" title="Most model requests this key may have in flight at once, streaming or not; more get 429 until one finishes. Click a value to change it; 0 or empty means no limit">Concurrent</th><th style="width:96px" title="Most recent request in the last 30 days">Last seen</th><th style="width:88px;text-align:right" title="Requests in the last 30 days">Req · 30d</th><th style="width:112px;text-align:right" title="Tokens in the last 30 days">Tokens · 30d</th><th style="width:170px;text-align:right">Actions</th></tr></thead>
-      <tbody id="usersBody"><tr><td colspan="8" style="text-align:center;color:var(--muted)">Loading…</td></tr></tbody>
+      <thead><tr><th style="width:170px">Name</th><th style="width:140px">Key</th><th>Allowed Models</th><th style="width:84px;text-align:right" title="Most model requests this key may have in flight at once, streaming or not; more get 429 until one finishes. Click a value to change it; 0 or empty means no limit">Concurrent</th><th style="width:88px;text-align:center" title="Metrics scope on GET /metrics and /v1/metrics. Default: key-scoped only. Detailed: includes aggregate, per-backend, connector hub, and upstream engine metrics">Metrics</th><th style="width:96px" title="Most recent request in the last 30 days">Last seen</th><th style="width:88px;text-align:right" title="Requests in the last 30 days">Req · 30d</th><th style="width:112px;text-align:right" title="Tokens in the last 30 days">Tokens · 30d</th><th style="width:170px;text-align:right">Actions</th></tr></thead>
+      <tbody id="usersBody"><tr><td colspan="9" style="text-align:center;color:var(--muted)">Loading…</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -82,7 +82,8 @@ func (h *AdminHandler) UsersData(w http.ResponseWriter, r *http.Request) {
 			"masked":   config.MaskKey(k.Key),
 			"models":   models,
 			// max_concurrent: 0 = no limit.
-			"max_concurrent": k.MaxConcurrent,
+			"max_concurrent":   k.MaxConcurrent,
+			"detailed_metrics": k.DetailedMetrics,
 		}
 		if k.Email != "" {
 			entry["email"] = k.Email
@@ -115,7 +116,8 @@ func (h *AdminHandler) UsersMutate(w http.ResponseWriter, r *http.Request) {
 		Name    string   `json:"name"`
 		Models  []string `json:"models"`
 		// MaxConcurrent is the update_limit value; 0 removes the limit.
-		MaxConcurrent int `json:"max_concurrent"`
+		MaxConcurrent   int  `json:"max_concurrent"`
+		DetailedMetrics bool `json:"detailed_metrics"`
 	}
 	if err := decodeJSONBody(r, &req, 32*1024); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid request body")
@@ -158,6 +160,17 @@ func (h *AdminHandler) UsersMutate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		slog.Info("admin: api key concurrent limit updated", "hash", req.KeyHash[:min(8, len(req.KeyHash))], "max_concurrent", req.MaxConcurrent)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	case "update_detailed_metrics":
+		if req.KeyHash == "" {
+			httputil.WriteError(w, http.StatusBadRequest, "key_hash is required")
+			return
+		}
+		if err := h.cs.UpdateKeyDetailedMetrics(req.KeyHash, req.DetailedMetrics); err != nil {
+			writeMutateError(w, err)
+			return
+		}
+		slog.Info("admin: api key detailed_metrics updated", "hash", req.KeyHash[:min(8, len(req.KeyHash))], "detailed_metrics", req.DetailedMetrics)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case "rename":
 		if req.KeyHash == "" {
@@ -309,6 +322,7 @@ function renderUserRow(u){
     '<td class="cell-key"><code>'+esc(u.masked)+'</code></td>' +
     '<td class="cell-pills"><div class="pills-wrap">'+pills+'</div></td>' +
     limitCell(u) +
+    metricsCell(u) +
     activityCells(u) +
     '<td class="row-actions"><div class="action-group">'+
       '<button class="btn btn-secondary btn-sm" onclick="revealKey(\''+u.key_hash+'\', \''+escAttr(u.name)+'\')" title="Show the full key in a banner">Reveal</button>'+
@@ -350,6 +364,25 @@ function editName(el, hash){
     else if(ev.key === "Escape"){ finish(false); }
   });
   input.addEventListener("blur", function(){ finish(true); });
+}
+
+// ---- Inline detailed-metrics toggle ----
+function metricsCell(u){
+  var on = !!u.detailed_metrics;
+  var cls = on ? "pill pill-on" : "pill";
+  var label = on ? "detailed" : "key only";
+  var title = on
+    ? "Detailed metrics enabled (aggregate, per-backend, connector hub, upstream engine). Click to restrict to key-scoped only"
+    : "Key-scoped metrics only. Click to enable detailed/aggregate/backend metrics";
+  return '<td style="text-align:center"><button type="button" class="'+cls+'" title="'+title+'" onclick="toggleDetailedMetrics(\''+u.key_hash+'\', '+(!on)+')">'+label+'</button></td>';
+}
+
+function toggleDetailedMetrics(hash, next){
+  apiPost("/admin/users/mutate", {action:"update_detailed_metrics", key_hash: hash, detailed_metrics: next}).then(function(res){
+    if(!res.ok){ flash(res.json.error && res.json.error.message || "Update failed", "error"); }
+    else { flash(next ? "Detailed metrics enabled for key" : "Restricted to key-scoped metrics", "success"); }
+    load();
+  });
 }
 
 // ---- Inline concurrent-request limit ----

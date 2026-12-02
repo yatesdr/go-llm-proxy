@@ -419,6 +419,7 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		keyName = key.Name
 		keyHash = usage.HashKey(key.Key)
 	}
+	defer trackMetricsInFlight(keyHash, model.Name)()
 	startTime := time.Now()
 
 	// model.Timeout guards connect, the wait for response headers and

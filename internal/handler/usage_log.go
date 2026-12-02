@@ -7,6 +7,7 @@ import (
 	"go-llm-proxy/internal/api"
 	"go-llm-proxy/internal/config"
 	"go-llm-proxy/internal/lb"
+	"go-llm-proxy/internal/metrics"
 	"go-llm-proxy/internal/usage"
 )
 
@@ -16,9 +17,31 @@ import (
 // nil-safe: if unset (e.g. in tests), health recording is skipped.
 var healthRecorder *config.HealthStore
 
+// metricsCollector is the process-wide in-memory metrics collector, set once
+// at startup via SetMetricsCollector. nil-safe in tests.
+var metricsCollector *metrics.Collector
+
 // SetHealthStore registers the health store used by recordBackendHealth.
 // Call once during startup, before serving requests.
 func SetHealthStore(hs *config.HealthStore) { healthRecorder = hs }
+
+// SetMetricsCollector registers the in-memory metrics collector updated on
+// every request. Call once during startup, before serving requests.
+func SetMetricsCollector(mc *metrics.Collector) { metricsCollector = mc }
+
+func trackMetricsInFlight(keyHash, model string) func() {
+	if metricsCollector == nil {
+		return func() {}
+	}
+	return metricsCollector.TrackInFlight(keyHash, model)
+}
+
+func observeMetrics(obs metrics.Observation) {
+	if metricsCollector == nil {
+		return
+	}
+	metricsCollector.Observe(obs)
+}
 
 // recordBackendHealth updates a model's health — and the serving backend's
 // circuit breaker — from an upstream status code. Only backend-caused
@@ -77,9 +100,20 @@ type usageLogInput struct {
 // UsageLogger queues the record to its owned writer so request goroutines do
 // not contend directly on SQLite.
 func logUsage(ul *usage.UsageLogger, in usageLogInput) {
-	// Update backend health from the outcome first — this must run even when
-	// usage logging is disabled (ul == nil).
+	// Update backend health and live metrics from the outcome first — both
+	// must run even when SQLite usage logging is disabled (ul == nil).
 	recordBackendHealth(in.model, in.backend, in.statusCode)
+	durMS := time.Since(in.startTime).Milliseconds()
+	observeMetrics(metrics.Observation{
+		KeyHash:      in.keyHash,
+		Model:        in.model,
+		Endpoint:     in.endpoint,
+		Backend:      in.backend,
+		StatusCode:   in.statusCode,
+		InputTokens:  int64(in.inputTokens),
+		OutputTokens: int64(in.outputTokens),
+		DurationMS:   durMS,
+	})
 	if ul == nil {
 		return
 	}
@@ -97,7 +131,7 @@ func logUsage(ul *usage.UsageLogger, in usageLogInput) {
 		InputTokens:   in.inputTokens,
 		OutputTokens:  in.outputTokens,
 		TotalTokens:   in.totalTokens,
-		DurationMS:    time.Since(in.startTime).Milliseconds(),
+		DurationMS:    durMS,
 	}
 	ul.Log(rec)
 }

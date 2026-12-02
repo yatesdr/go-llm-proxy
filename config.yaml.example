@@ -32,6 +32,7 @@ models:
     # responses_mode: auto           # auto | native | translate (for Codex CLI)
     # developer_role: user           # user | system | developer (later developer messages when translating)
     # messages_mode: auto            # auto | native | translate (for Claude Code)
+    # metrics_path: /metrics         # optional upstream Prometheus path (exposed to detailed_metrics keys only)
     # defaults:                      # injected when the client doesn't send its own
     #   temperature: 0.7
     #   max_new_tokens: 4096
@@ -165,6 +166,7 @@ keys:
   - key: sk-change-me-to-something-secure
     name: admin
     # models: []                     # empty or omitted = access to all models
+    # detailed_metrics: false        # true = /metrics & /v1/metrics also include aggregate, backend, connector, and upstream engine metrics
 
   # Restricted key example:
   # - key: sk-guest-key
