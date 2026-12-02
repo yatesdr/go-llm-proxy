@@ -148,6 +148,9 @@ func main() {
 	// password exists (admin_password, or the dashboard password when the
 	// dashboard is enabled), so enabling it is a config reload, not a restart.
 	dashRl := ratelimit.NewRateLimiter(cfg.TrustedProxies)
+	uiSessions := handler.NewSessionStore()
+	lastAdminPW := cfg.EffectiveAdminPassword()
+	lastDashPW := cfg.UsageDashboardPassword
 
 	cs.SetOnReload(func(newCfg *config.Config) {
 		httputil.SetConnect(newCfg.ConnectSettings())
@@ -159,6 +162,11 @@ func main() {
 		healthStore.RecheckAll()
 		if dashRl != nil {
 			dashRl.SetTrustedProxies(newCfg.TrustedProxies)
+		}
+		if newCfg.EffectiveAdminPassword() != lastAdminPW || newCfg.UsageDashboardPassword != lastDashPW {
+			lastAdminPW = newCfg.EffectiveAdminPassword()
+			lastDashPW = newCfg.UsageDashboardPassword
+			uiSessions.RevokeAll()
 		}
 		config.DetectContextWindows(cs)
 	})
@@ -194,6 +202,7 @@ func main() {
 	}
 	if dashEnabled {
 		dash := handler.NewUsageDashboardHandler(cs, ul, dashRl)
+		dash.SetSessions(uiSessions)
 		mux.Handle("GET /usage", http.HandlerFunc(dash.LoginPage))
 		mux.Handle("POST /usage", http.HandlerFunc(dash.HandleLogin))
 		mux.Handle("POST /usage/logout", http.HandlerFunc(dash.HandleLogout))
@@ -206,6 +215,7 @@ func main() {
 	handler.NewEnrollHandler(cs, rl, mailSender).Mount(mux)
 	{
 		admin := handler.NewAdminHandler(cs, dashRl, healthStore, ul)
+		admin.SetSessions(uiSessions)
 		admin.Mailer = mailSender
 		mux.Handle("GET /admin", http.HandlerFunc(admin.Root))
 		mux.Handle("GET /admin/", http.HandlerFunc(admin.Root))

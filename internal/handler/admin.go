@@ -31,7 +31,15 @@ type AdminHandler struct {
 }
 
 func NewAdminHandler(cs *config.ConfigStore, rl *ratelimit.RateLimiter, hs *config.HealthStore, ul *usage.UsageLogger) *AdminHandler {
-	return &AdminHandler{cs: cs, rl: rl, health: hs, ul: ul, sessions: newSessionStore()}
+	return &AdminHandler{cs: cs, rl: rl, health: hs, ul: ul, sessions: NewSessionStore()}
+}
+
+// SetSessions replaces the handler's session store so /admin and /usage share
+// one login session.
+func (h *AdminHandler) SetSessions(s *SessionStore) {
+	if s != nil {
+		h.sessions = s
+	}
 }
 
 // enabled reports whether the admin UI is switched on in the current config.
@@ -88,7 +96,11 @@ func (h *AdminHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		h.renderLogin(w, "Incorrect password")
 		return
 	}
-	token := h.sessions.create()
+	// If upgrading from a usage-only session, revoke the old token first.
+	if old, err := r.Cookie(dashboardCookieName); err == nil {
+		h.sessions.revoke(old.Value)
+	}
+	token := h.sessions.createWithScope(scopeAll)
 	if token == "" {
 		httputil.WriteError(w, http.StatusInternalServerError, "session creation failed")
 		return
@@ -97,36 +109,52 @@ func (h *AdminHandler) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 }
 
-// HandleLogout revokes the caller's session and clears the cookie.
+// HandleLogout revokes the caller's session and clears both admin and usage cookies.
 func (h *AdminHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(adminCookieName); err == nil {
-		h.sessions.revoke(cookie.Value)
+	for _, name := range []string{adminCookieName, dashboardCookieName} {
+		if cookie, err := r.Cookie(name); err == nil {
+			h.sessions.revoke(cookie.Value)
+		}
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     adminCookieName,
-		Value:    "",
-		Path:     "/admin",
-		HttpOnly: true,
-		SameSite: http.SameSiteStrictMode,
-		Secure:   requestIsTLS(r, h.rl),
-		MaxAge:   -1,
-	})
+	clearAuthCookies(w, r, h.rl)
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }
 
-func (h *AdminHandler) authed(r *http.Request) bool {
-	cookie, err := r.Cookie(adminCookieName)
-	if err != nil {
-		return false
+func clearAuthCookies(w http.ResponseWriter, r *http.Request, rl *ratelimit.RateLimiter) {
+	sec := requestIsTLS(r, rl)
+	for _, c := range []struct{ name, path string }{
+		{adminCookieName, "/"},
+		{adminCookieName, "/admin"},
+		{dashboardCookieName, "/"},
+		{dashboardCookieName, "/usage"},
+	} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     c.name,
+			Value:    "",
+			Path:     c.path,
+			HttpOnly: true,
+			SameSite: http.SameSiteStrictMode,
+			Secure:   sec,
+			MaxAge:   -1,
+		})
 	}
-	return h.sessions.validate(cookie.Value)
+}
+
+func (h *AdminHandler) authed(r *http.Request) bool {
+	if cookie, err := r.Cookie(adminCookieName); err == nil && h.sessions.validateScope(cookie.Value, scopeAdmin) {
+		return true
+	}
+	if cookie, err := r.Cookie(dashboardCookieName); err == nil && h.sessions.validateScope(cookie.Value, scopeAdmin) {
+		return true
+	}
+	return false
 }
 
 func (h *AdminHandler) setCookie(w http.ResponseWriter, r *http.Request, token string) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     adminCookieName,
 		Value:    token,
-		Path:     "/admin",
+		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 		Secure:   requestIsTLS(r, h.rl),
@@ -290,7 +318,6 @@ func (h *AdminHandler) renderShell(w http.ResponseWriter, activeTab, title, body
   <div class="topbar-inner">
     `+topbarBrandProduct("/admin", "LLM Proxy")+`
     <div class="topbar-right">
-      <a class="nav-ext" href="/usage">Usage</a>
       <a class="nav-ext" href="/">Setup</a>
       <form method="POST" action="/admin/logout">
         <button class="btn-logout" type="submit">Sign out</button>
@@ -298,7 +325,7 @@ func (h *AdminHandler) renderShell(w http.ResponseWriter, activeTab, title, body
     </div>
   </div>
 </div>
-<nav class="tabs-bar">`+tab("users", "API Keys", "/admin/users")+tab("chat", "LLM", "/admin/chat")+tab("audio", "Audio", "/admin/audio")+tab("documents", "Documents", "/admin/documents")+tab("enrollment", "Enrollment", "/admin/enrollment")+`</nav>
+<nav class="tabs-bar">`+tab("users", "API Keys", "/admin/users")+tab("chat", "LLM", "/admin/chat")+tab("audio", "Audio", "/admin/audio")+tab("documents", "Documents", "/admin/documents")+tab("enrollment", "Enrollment", "/admin/enrollment")+tab("usage", "Usage", "/usage")+`</nav>
 <div class="content"><div class="container">
 `+bodyHTML+adminConfirmModalHTML+`
 </div></div>
@@ -486,12 +513,13 @@ func adminCSS() string {
 .copy-icon{background:none;border:none;cursor:pointer;color:var(--steel);padding:2px;vertical-align:middle;line-height:1}
 .copy-icon:hover{color:var(--black)}
 .btn-icon svg{display:block}
-.pill{display:inline-flex;align-items:center;gap:4px;background:var(--paper);border:1px solid var(--hairline);color:var(--steel);padding:1px 3px 1px 7px;font-size:11px;font-family:var(--font-mono);white-space:nowrap}
-.pill-unrestricted{border-color:var(--hairline);color:var(--quiet);font-family:var(--font-ui);padding-right:7px}
+.pill{display:inline-flex;align-items:center;gap:4px;background:var(--panel);border:1px solid var(--hairline);border-radius:4px;color:var(--steel);padding:2px 4px 2px 8px;font-size:11px;font-family:var(--font-mono);white-space:nowrap}
+.pill-unrestricted{border-color:var(--hairline);color:var(--quiet);font-family:var(--font-ui);padding-right:8px}
 .pill-x{background:transparent;border:none;padding:0 4px 0 2px;color:var(--steel);cursor:pointer;font-size:12px;line-height:1;opacity:.7}
 .pill-x:hover{opacity:1;color:var(--red)}
-.pill-add{display:inline-block;padding:1px 7px;font-size:11px;border:1px dashed var(--border);color:var(--steel);background:transparent;cursor:pointer}
+.pill-add{display:inline-block;padding:2px 8px;font-size:11px;border:1px dashed var(--border);border-radius:4px;color:var(--steel);background:transparent;cursor:pointer;transition:border-color .15s,color .15s}
 .pill-add:hover{border-color:var(--blue);color:var(--blue)}
+.tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:600;letter-spacing:.03em;background:var(--panel);border:1px solid var(--hairline);color:var(--steel);font-family:var(--font-ui)}
 .model-input{height:24px;padding:0 8px;font-size:12px;border:1px solid var(--border);border-radius:4px;width:180px;font-family:var(--font-mono)}
 .picker{position:relative;display:inline-block;margin-left:4px}
 .picker-menu{position:absolute;top:calc(100% + 3px);left:0;min-width:220px;max-height:240px;overflow-y:auto;background:#fff;border:1px solid #C8C8C8;border-radius:4px;box-shadow:var(--shadow-pop);z-index:60}
@@ -513,12 +541,12 @@ func adminCSS() string {
 .sub-table td:first-child{width:40%;white-space:normal}
 .sub-table tr:last-child td{border-bottom:none}
 /* toasts (flash) — bottom-right per style guide */
-.flash-bar{position:fixed;right:16px;bottom:16px;z-index:200;background:#000;color:#fff;padding:10px 16px;font-size:13px;font-weight:500;display:none;box-shadow:var(--shadow-pop);max-width:420px}
-.flash-success{background:#000;color:#fff}
+.flash-bar{position:fixed;right:20px;bottom:20px;z-index:200;background:#111;color:#fff;padding:10px 16px;border-radius:6px;font-size:13px;font-weight:500;display:none;box-shadow:var(--shadow-pop);max-width:420px}
+.flash-success{background:#111;color:#fff}
 .flash-error{background:var(--red);color:#fff}
-.flash-info{background:#000;color:#fff}
-.persist-bar{padding:12px 14px;margin-bottom:12px;background:var(--paper);border:1px solid var(--black);display:none;font-size:13px}
-.persist-bar code{display:block;background:#000;color:#fff;padding:8px 12px;margin:6px 0;font-family:var(--font-mono);font-size:12px;word-break:break-all}
+.flash-info{background:#111;color:#fff}
+.persist-bar{padding:14px 16px;margin-bottom:16px;background:var(--paper);border:1px solid #d4d4d8;border-left:4px solid var(--accent);border-radius:8px;box-shadow:var(--shadow-card);display:none;font-size:13px}
+.persist-bar code{display:block;background:#111;color:#fff;padding:8px 12px;margin:6px 0;border-radius:4px;font-family:var(--font-mono);font-size:12px;word-break:break-all}
 .persist-bar .persist-actions{display:flex;gap:8px;margin-top:6px}
 .mono{font-family:var(--font-mono);font-size:12px;color:var(--steel)}
 /* status glyphs: round dot — green ok, orange degraded, red down */
@@ -528,10 +556,10 @@ func adminCSS() string {
 .health-offline{background:var(--red)}
 .health-unknown{background:transparent;border:1px solid var(--quiet)}
 .st-word{font-size:11px;font-weight:600}
-.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:flex-start;justify-content:center;z-index:50;overflow-y:auto;padding:48px 16px}
+.modal-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.48);backdrop-filter:blur(2px);display:none;align-items:flex-start;justify-content:center;z-index:50;overflow-y:auto;padding:48px 16px}
 .modal-backdrop.open{display:flex}
-.modal{background:var(--paper);border:1px solid var(--black);border-radius:6px;box-shadow:var(--shadow-pop);width:100%;max-width:640px;max-height:calc(100vh - 96px);overflow-y:auto}
-.modal::before{content:"";display:block;height:4px;background:var(--accent)}
+.modal{background:var(--paper);border:1px solid #d4d4d8;border-radius:10px;box-shadow:0 20px 50px rgba(0,0,0,.22);width:100%;max-width:640px;max-height:calc(100vh - 96px);overflow-y:auto}
+.modal::before{content:"";display:block;height:3px;background:var(--accent)}
 .modal-header{padding:12px 16px;border-bottom:1px solid var(--hairline);display:flex;align-items:center;gap:12px}
 .modal-header h2{flex:1;margin:0;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 .modal-body{padding:16px}

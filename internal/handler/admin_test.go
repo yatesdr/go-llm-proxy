@@ -143,8 +143,8 @@ func TestLoginWithCorrectPasswordSetsCookie(t *testing.T) {
 			if c.SameSite != http.SameSiteStrictMode {
 				t.Error("cookie missing SameSite=Strict")
 			}
-			if c.Path != "/admin" {
-				t.Errorf("cookie path = %q, want /admin", c.Path)
+			if c.Path != "/" {
+				t.Errorf("cookie path = %q, want /", c.Path)
 			}
 		}
 	}
@@ -619,6 +619,106 @@ func TestOriginMatches(t *testing.T) {
 	r.Header.Del("Referer")
 	if originMatches(r, nil) {
 		t.Error("no origin/referer should not match")
+	}
+}
+
+func TestUnifiedAdminAndUsageSession(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	cfgYAML := `listen: ":8080"
+models:
+  - name: model-a
+    backend: http://localhost:8000/v1
+keys:
+  - key: sk-first
+    name: first
+admin_password: admin-secret
+usage_dashboard: true
+usage_dashboard_password: viewer-secret
+log_metrics: true
+`
+	if err := os.WriteFile(cfgPath, []byte(cfgYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := config.NewConfigStore(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rl := ratelimit.NewRateLimiter(nil)
+	t.Cleanup(rl.Close)
+
+	shared := NewSessionStore()
+	admin := NewAdminHandler(cs, rl, nil, nil)
+	admin.SetSessions(shared)
+	dash := NewUsageDashboardHandler(cs, nil, rl)
+	dash.SetSessions(shared)
+
+	// 1. Logging into /admin grants seamless access to /usage without a second login.
+	form := url.Values{"password": {"admin-secret"}}
+	rLogin := httptest.NewRequest(http.MethodPost, "/admin/login", strings.NewReader(form.Encode()))
+	rLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	wLogin := httptest.NewRecorder()
+	admin.HandleLogin(wLogin, rLogin)
+	if wLogin.Code != http.StatusSeeOther {
+		t.Fatalf("admin login status = %d", wLogin.Code)
+	}
+	var adminCookie *http.Cookie
+	for _, c := range wLogin.Result().Cookies() {
+		if c.Name == adminCookieName {
+			adminCookie = c
+		}
+	}
+	if adminCookie == nil {
+		t.Fatal("missing admin_auth cookie")
+	}
+
+	rUsage := httptest.NewRequest(http.MethodGet, "/usage", nil)
+	rUsage.AddCookie(adminCookie)
+	wUsage := httptest.NewRecorder()
+	dash.LoginPage(wUsage, rUsage)
+	if !strings.Contains(wUsage.Body.String(), "Daily Tokens") {
+		t.Fatalf("admin session should render usage dashboard directly, got: %s", wUsage.Body.String()[:200])
+	}
+	if !strings.Contains(wUsage.Body.String(), `href="/admin/users"`) {
+		t.Error("admin session on /usage should show unified admin tabs")
+	}
+
+	// 2. Logging into /usage with the lower-privilege viewer password grants /usage ONLY, not /admin.
+	vForm := url.Values{"password": {"viewer-secret"}}
+	rVLogin := httptest.NewRequest(http.MethodPost, "/usage", strings.NewReader(vForm.Encode()))
+	rVLogin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	wVLogin := httptest.NewRecorder()
+	dash.HandleLogin(wVLogin, rVLogin)
+	var usageCookie *http.Cookie
+	for _, c := range wVLogin.Result().Cookies() {
+		if c.Name == dashboardCookieName {
+			usageCookie = c
+		}
+	}
+	if usageCookie == nil {
+		t.Fatal("missing usage_auth cookie")
+	}
+
+	rAdminTry := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
+	rAdminTry.AddCookie(usageCookie)
+	wAdminTry := httptest.NewRecorder()
+	admin.RequirePage(admin.UsersPage).ServeHTTP(wAdminTry, rAdminTry)
+	if wAdminTry.Code != http.StatusSeeOther {
+		t.Fatalf("viewer-only cookie must not access /admin, got %d", wAdminTry.Code)
+	}
+
+	// 3. Logging out from /usage revokes the admin session too.
+	rLogout := httptest.NewRequest(http.MethodPost, "/usage/logout", nil)
+	rLogout.AddCookie(adminCookie)
+	wLogout := httptest.NewRecorder()
+	dash.HandleLogout(wLogout, rLogout)
+
+	rAdminAfter := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
+	rAdminAfter.AddCookie(adminCookie)
+	wAdminAfter := httptest.NewRecorder()
+	admin.RequirePage(admin.UsersPage).ServeHTTP(wAdminAfter, rAdminAfter)
+	if wAdminAfter.Code != http.StatusSeeOther {
+		t.Fatalf("revoked admin cookie should redirect to login, got %d", wAdminAfter.Code)
 	}
 }
 

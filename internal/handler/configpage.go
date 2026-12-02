@@ -142,14 +142,27 @@ func (h *ConfigPageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Pass processors config as separate JS variables.
 	type tmplData struct {
-		Mark         template.HTML
-		BaseCSS      template.CSS
-		Models       template.JS
-		Health       template.JS
-		HasVision    bool
-		HasWebSearch bool
-		HasMCP       bool
+		Mark          template.HTML
+		BaseCSS       template.CSS
+		Models        template.JS
+		Health        template.JS
+		HasVision     bool
+		HasWebSearch  bool
+		HasMCP        bool
+		HasPaddleOCR  bool
+		WhisperModel  string
+		TTSModel      string
+		HasWorkloads  bool
 	}
+	whisperModel := ""
+	if cfg.Audio.Whisper != nil {
+		whisperModel = cfg.Audio.Whisper.Name
+	}
+	ttsModel := ""
+	if cfg.Audio.TTS != nil {
+		ttsModel = cfg.Audio.TTS.Name
+	}
+	hasPaddleOCR := cfg.Documents.PaddleOCR != nil && len(cfg.Documents.PaddleOCR.Backends) > 0
 	td := tmplData{
 		Mark:         template.HTML(eidonixMark("brand-mark")),
 		BaseCSS:      template.CSS(dashboardCSS() + adminCSS()),
@@ -158,6 +171,10 @@ func (h *ConfigPageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		HasVision:    len(cfg.Processors.EffectiveVisionModels()) > 0,
 		HasWebSearch: len(cfg.Processors.EffectiveSearchKeys()) > 0,
 		HasMCP:       len(cfg.Processors.EffectiveSearchKeys()) > 0,
+		HasPaddleOCR: hasPaddleOCR,
+		WhisperModel: whisperModel,
+		TTSModel:     ttsModel,
+		HasWorkloads: hasPaddleOCR || whisperModel != "" || ttsModel != "",
 	}
 
 	var buf bytes.Buffer
@@ -246,7 +263,7 @@ select,input[type="text"]{width:100%;font-family:inherit}
   <div class="topbar-inner">
     <a class="brand" href="/">
       {{.Mark}}
-      <span class="brand-name">EIDONIX</span><span class="brand-sub">LLM Proxy · Client Setup</span>
+      <span class="brand-name">EIDONIX</span><span class="brand-app-accent">LLM Proxy</span><span class="brand-app">&middot; Client Setup</span>
     </a>
     <div class="topbar-right">
       <a class="login-icon" href="/admin" title="Sign in" aria-label="Sign in"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></a>
@@ -265,6 +282,41 @@ select,input[type="text"]{width:100%;font-family:inherit}
     </table>
     <div class="endpoints"><code>OpenAI&nbsp;&middot;&nbsp;<span id="epOai"></span></code> <code>Anthropic&nbsp;&middot;&nbsp;<span id="epAnt"></span></code></div>
   </div>
+{{if .HasWorkloads}}
+  <!-- Specialized Document & Audio Endpoints -->
+  <div class="card">
+    <div class="card-header"><h2>Document &amp; Audio Endpoints</h2></div>
+    <table class="model-table">
+      <thead><tr><th>Service</th><th style="width:140px">Model / Type</th><th>Endpoint</th><th>Notes</th></tr></thead>
+      <tbody>
+{{if .HasPaddleOCR}}        <tr>
+          <td><strong>PaddleOCR Layout Parsing</strong> <span class="tag tag-cap">documents</span> <span class="tag tag-cap">ocr</span></td>
+          <td><span class="mono">paddleocr-vl</span></td>
+          <td><code>POST /layout-parsing</code> <span class="hint">(or <code>/v1/layout-parsing</code>)</span></td>
+          <td>Send <code>{"file":"&lt;base64&gt;","fileType":0}</code> for PDF or <code>fileType:1</code> for images with your API key</td>
+        </tr>
+        <tr>
+          <td><strong>PaddleOCR Restructure Pages</strong> <span class="tag tag-cap">documents</span></td>
+          <td><span class="mono">paddleocr-vl</span></td>
+          <td><code>POST /restructure-pages</code> <span class="hint">(or <code>/v1/restructure-pages</code>)</span></td>
+          <td>Multi-page document layout restructuring</td>
+        </tr>{{end}}
+{{if .WhisperModel}}        <tr>
+          <td><strong>Speech-to-Text (Whisper)</strong> <span class="tag tag-cap">audio</span></td>
+          <td><code>{{.WhisperModel}}</code></td>
+          <td><code>POST /v1/audio/transcriptions</code></td>
+          <td>OpenAI-compatible multipart transcription (also <code>/v1/audio/translations</code>)</td>
+        </tr>{{end}}
+{{if .TTSModel}}        <tr>
+          <td><strong>Text-to-Speech</strong> <span class="tag tag-cap">audio</span></td>
+          <td><code>{{.TTSModel}}</code></td>
+          <td><code>POST /v1/audio/speech</code></td>
+          <td>OpenAI-compatible speech synthesis (list voices at <code>GET /v1/audio/voices</code>)</td>
+        </tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+{{end}}
 
 
   <!-- Config generator (modal) -->

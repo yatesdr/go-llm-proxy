@@ -25,18 +25,43 @@ const (
 	dashboardSessionTokenSize = 32   // bytes of entropy → 64 hex chars
 )
 
-type sessionStore struct {
+type sessionScope uint8
+
+const (
+	scopeUsage sessionScope = 1 << iota
+	scopeAdmin
+	scopeAll = scopeUsage | scopeAdmin
+)
+
+// SessionStore holds server-side UI session tokens shared across /admin and /usage.
+type SessionStore struct {
 	mu       sync.Mutex
-	sessions map[string]time.Time // token → expiry
+	sessions map[string]time.Time    // token → expiry
+	scopes   map[string]sessionScope // token → granted scope bitmask
 }
 
-func newSessionStore() *sessionStore {
-	return &sessionStore{sessions: make(map[string]time.Time)}
+type sessionStore = SessionStore
+
+// NewSessionStore creates a new server-side UI session store.
+func NewSessionStore() *SessionStore {
+	return &SessionStore{
+		sessions: make(map[string]time.Time),
+		scopes:   make(map[string]sessionScope),
+	}
 }
 
-// create issues a new session token valid for dashboardSessionTTL.
+func newSessionStore() *SessionStore {
+	return NewSessionStore()
+}
+
+// create issues a new session token valid for dashboardSessionTTL with full scope.
 // Returns the token. On entropy failure returns "" (caller should 500).
-func (s *sessionStore) create() string {
+func (s *SessionStore) create() string {
+	return s.createWithScope(scopeAll)
+}
+
+// createWithScope issues a new session token granting the given scope bitmask.
+func (s *SessionStore) createWithScope(scope sessionScope) string {
 	buf := make([]byte, dashboardSessionTokenSize)
 	if _, err := rand.Read(buf); err != nil {
 		return ""
@@ -64,15 +89,26 @@ func (s *sessionStore) create() string {
 			}
 		}
 		delete(s.sessions, oldestToken)
+		delete(s.scopes, oldestToken)
 	}
 
 	s.sessions[token] = time.Now().Add(dashboardSessionTTL)
+	if s.scopes == nil {
+		s.scopes = make(map[string]sessionScope)
+	}
+	s.scopes[token] = scope
 	return token
 }
 
 // validate returns true if the token is present and unexpired. On expiry,
 // the entry is removed in passing.
-func (s *sessionStore) validate(token string) bool {
+func (s *SessionStore) validate(token string) bool {
+	return s.validateScope(token, 0)
+}
+
+// validateScope returns true if the token is present, unexpired, and holds
+// every bit in required.
+func (s *SessionStore) validateScope(token string, required sessionScope) bool {
 	if token == "" {
 		return false
 	}
@@ -85,26 +121,44 @@ func (s *sessionStore) validate(token string) bool {
 	}
 	if time.Now().After(exp) {
 		delete(s.sessions, token)
+		delete(s.scopes, token)
 		return false
 	}
-	return true
+	if required == 0 {
+		return true
+	}
+	granted, hasScope := s.scopes[token]
+	if !hasScope {
+		granted = scopeAll
+	}
+	return (granted & required) == required
 }
 
 // revoke explicitly removes a session token. Used by logout.
-func (s *sessionStore) revoke(token string) {
+func (s *SessionStore) revoke(token string) {
 	if token == "" {
 		return
 	}
 	s.mu.Lock()
 	delete(s.sessions, token)
+	delete(s.scopes, token)
+	s.mu.Unlock()
+}
+
+// RevokeAll invalidates every active session (e.g. after a password rotation).
+func (s *SessionStore) RevokeAll() {
+	s.mu.Lock()
+	clear(s.sessions)
+	clear(s.scopes)
 	s.mu.Unlock()
 }
 
 // gcLocked removes expired sessions. Must be called with s.mu held.
-func (s *sessionStore) gcLocked(now time.Time) {
+func (s *SessionStore) gcLocked(now time.Time) {
 	for token, exp := range s.sessions {
 		if now.After(exp) {
 			delete(s.sessions, token)
+			delete(s.scopes, token)
 		}
 	}
 }
