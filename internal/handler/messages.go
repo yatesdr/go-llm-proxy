@@ -254,9 +254,7 @@ func (h *MessagesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if v := r.Header.Get("X-Request-ID"); v != "" {
 		upReq.Header.Set("X-Request-ID", v)
 	}
-	if model.APIKey != "" {
-		upReq.Header.Set("Authorization", "Bearer "+model.APIKey)
-	}
+	applyBackendAuthHeaders(upReq, model)
 
 	resp, err := h.client.Do(upReq)
 	if err != nil || resp.StatusCode >= 400 {
@@ -379,10 +377,14 @@ func (h *MessagesHandler) handleNativePassthrough(ctx context.Context, disarmTim
 	if v := r.Header.Get("X-Request-ID"); v != "" {
 		upReq.Header.Set("X-Request-ID", v)
 	}
-	// Anthropic auth and protocol headers.
+	// Anthropic auth and protocol headers. Explicit auth_header_name/auth_scheme
+	// overrides take precedence; otherwise OpenAI-typed servers reached via
+	// native /v1/messages passthrough receive both X-Api-Key and Bearer auth.
 	if model.APIKey != "" {
-		upReq.Header.Set("X-Api-Key", model.APIKey)
-		if model.Type != config.BackendAnthropic {
+		if model.AuthHeaderName != "" || model.AuthScheme != "" || model.Type == config.BackendAnthropic {
+			applyBackendAuthHeaders(upReq, model)
+		} else {
+			upReq.Header.Set("X-Api-Key", model.APIKey)
 			upReq.Header.Set("Authorization", "Bearer "+model.APIKey)
 		}
 	}

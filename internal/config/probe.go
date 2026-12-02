@@ -26,10 +26,25 @@ type ProbeResult struct {
 // and context-window metadata. The model ID hint is needed for Anthropic
 // (/v1/models/{id}) and Bedrock (static model-ID lookup) detection.
 func ProbeBackendForModel(backendURL, apiKey, backendType, modelForDetection string) ProbeResult {
+	return ProbeBackendForModelWithAuth(backendURL, apiKey, backendType, "", "", modelForDetection)
+}
+
+// ProbeBackendForModelWithAuth is like ProbeBackendForModel, using optional
+// upstream auth header name and scheme overrides.
+func ProbeBackendForModelWithAuth(backendURL, apiKey, backendType, authHeaderName, authScheme, modelForDetection string) ProbeResult {
 	client := httputil.NewHTTPClient()
 	client.Timeout = 10 * time.Second
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
+	}
+
+	probeModel := ModelConfig{
+		Backend:        backendURL,
+		APIKey:         apiKey,
+		Type:           backendType,
+		AuthHeaderName: authHeaderName,
+		AuthScheme:     authScheme,
+		Model:          modelForDetection,
 	}
 
 	res := ProbeResult{}
@@ -50,13 +65,7 @@ func ProbeBackendForModel(backendURL, apiKey, backendType, modelForDetection str
 			res.Error = "invalid backend URL: " + err.Error()
 			return res
 		}
-		if apiKey != "" {
-			if backendType == BackendAnthropic {
-				req.Header.Set("X-Api-Key", apiKey)
-			} else {
-				req.Header.Set("Authorization", "Bearer "+apiKey)
-			}
-		}
+		ApplyUpstreamAuthHeaders(req, probeModel)
 		resp, err := client.Do(req)
 		if err != nil {
 			res.Error = err.Error()
@@ -72,7 +81,7 @@ func ProbeBackendForModel(backendURL, apiKey, backendType, modelForDetection str
 	}
 
 	if backendType == BackendAnthropic {
-		if ctx, err := detectAnthropic(client, backendURL, modelForDetection, apiKey); err == nil && ctx > 0 {
+		if ctx, err := detectAnthropic(client, probeModel); err == nil && ctx > 0 {
 			res.Engine = "anthropic"
 			res.ContextWindow = ctx
 		} else {
@@ -89,12 +98,12 @@ func ProbeBackendForModel(backendURL, apiKey, backendType, modelForDetection str
 	}
 
 	base := strings.TrimRight(backendURL, "/")
-	if ctx := detectLlamaCppProps(client, base, apiKey); ctx > 0 {
+	if ctx := detectLlamaCppProps(client, base, probeModel); ctx > 0 {
 		res.Engine = "llama.cpp"
 		res.ContextWindow = ctx
 		return res
 	}
-	if ctx, ok := probeModelsEndpoint(client, base, apiKey, modelForDetection); ok {
+	if ctx, ok := probeModelsEndpoint(client, base, probeModel, modelForDetection); ok {
 		res.Engine = "openai-compatible"
 		res.ContextWindow = ctx
 		return res
@@ -108,14 +117,12 @@ func ProbeBackendForModel(backendURL, apiKey, backendType, modelForDetection str
 // modelID, or for the sole entry when only one model is served. vLLM lists
 // one entry per served model name, so a name match is needed when it has
 // several.
-func probeModelsEndpoint(client *http.Client, base, apiKey, modelID string) (ctxWindow int, ok bool) {
+func probeModelsEndpoint(client *http.Client, base string, model ModelConfig, modelID string) (ctxWindow int, ok bool) {
 	req, err := http.NewRequest(http.MethodGet, base+"/models", nil)
 	if err != nil {
 		return 0, false
 	}
-	if apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-	}
+	ApplyUpstreamAuthHeaders(req, model)
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, false

@@ -57,17 +57,20 @@ func (hs *HealthStore) SetBackendListener(fn func(url string, online bool)) {
 // backendRef aggregates everything needed to probe one unique backend URL:
 // credentials, protocol type, and the models it serves.
 type backendRef struct {
-	url      string
-	apiKey   string
-	typ      string
-	external bool
-	connect  bool // connect:// backend: health comes from the hub catalog
-	models   []string
+	url            string
+	apiKey         string
+	typ            string
+	authHeaderName string
+	authScheme     string
+	external       bool
+	connect        bool // connect:// backend: health comes from the hub catalog
+	models         []string
 }
 
-func newBackendRef(url, apiKey, typ string) *backendRef {
+func newBackendRef(url, apiKey, typ, authHeaderName, authScheme string) *backendRef {
 	return &backendRef{
 		url: url, apiKey: apiKey, typ: typ,
+		authHeaderName: authHeaderName, authScheme: authScheme,
 		external: isExternalBackend(url),
 		connect:  httputil.IsConnectURL(url),
 	}
@@ -85,7 +88,7 @@ func collectBackendRefs(cfg *Config) map[string]*backendRef {
 			}
 			ref, ok := refs[b.URL]
 			if !ok {
-				ref = newBackendRef(b.URL, b.APIKey, m.Type)
+				ref = newBackendRef(b.URL, b.APIKey, m.Type, m.AuthHeaderName, m.AuthScheme)
 				refs[b.URL] = ref
 			}
 			ref.models = append(ref.models, m.Name)
@@ -97,7 +100,7 @@ func collectBackendRefs(cfg *Config) map[string]*backendRef {
 				continue
 			}
 			if _, ok := refs[b.URL]; !ok {
-				refs[b.URL] = newBackendRef(b.URL, b.APIKey, "")
+				refs[b.URL] = newBackendRef(b.URL, b.APIKey, "", "", "")
 			}
 		}
 	}
@@ -424,13 +427,12 @@ func (hs *HealthStore) checkOne(ctx context.Context, client *http.Client, ref *b
 		return
 	}
 
-	if ref.apiKey != "" {
-		if ref.typ == BackendAnthropic {
-			req.Header.Set("X-Api-Key", ref.apiKey)
-		} else {
-			req.Header.Set("Authorization", "Bearer "+ref.apiKey)
-		}
-	}
+	ApplyUpstreamAuthHeaders(req, ModelConfig{
+		APIKey:         ref.apiKey,
+		Type:           ref.typ,
+		AuthHeaderName: ref.authHeaderName,
+		AuthScheme:     ref.authScheme,
+	})
 
 	resp, err := client.Do(req)
 	if err != nil {

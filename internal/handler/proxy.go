@@ -252,14 +252,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	copyHeaders(upReq.Header, r.Header, model.Type)
-
-	if model.APIKey != "" {
-		if model.Type == config.BackendAnthropic {
-			upReq.Header.Set("X-Api-Key", model.APIKey)
-		} else {
-			upReq.Header.Set("Authorization", "Bearer "+model.APIKey)
-		}
-	}
+	applyBackendAuthHeaders(upReq, model)
 
 	keyName := ""
 	keyHash := ""
@@ -296,13 +289,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			altReq, altErr := http.NewRequestWithContext(ctx, r.Method, strings.TrimRight(model.Backend, "/")+relPath, bytes.NewReader(body))
 			if altErr == nil {
 				copyHeaders(altReq.Header, r.Header, model.Type)
-				if model.APIKey != "" {
-					if model.Type == config.BackendAnthropic {
-						altReq.Header.Set("X-Api-Key", model.APIKey)
-					} else {
-						altReq.Header.Set("Authorization", "Bearer "+model.APIKey)
-					}
-				}
+				applyBackendAuthHeaders(altReq, model)
 				resp, err = p.client.Do(altReq)
 			}
 		}
@@ -731,9 +718,7 @@ func (p *ProxyHandler) reStreamFromBackend(ctx context.Context, w http.ResponseW
 	}
 	upReq.Header.Set("Content-Type", "application/json")
 	upReq.Header.Set("Accept", "text/event-stream")
-	if model.APIKey != "" {
-		upReq.Header.Set("Authorization", "Bearer "+model.APIKey)
-	}
+	applyBackendAuthHeaders(upReq, model)
 
 	resp, err := p.client.Do(upReq)
 	if err != nil {

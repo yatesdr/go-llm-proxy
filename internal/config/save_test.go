@@ -514,3 +514,28 @@ func TestThinkingOffSurvivesUpdateModel(t *testing.T) {
 		t.Fatalf("rewrite_documents lost on update: %q", m.RewriteDocuments)
 	}
 }
+
+func TestAuthHeaderRoundTrip(t *testing.T) {
+	fixture := `models:
+  - name: litellm
+    backends:
+      - url: http://localhost:4000/v1
+        api_key: sk-litellm
+    auth_header_name: x-litellm-api-key
+    auth_scheme: raw
+`
+	cs := loadStore(t, writeFixture(t, fixture))
+	m := FindModel(cs.Get(), "litellm")
+	if m.AuthHeaderName != "x-litellm-api-key" || m.AuthScheme != AuthSchemeRaw {
+		t.Fatalf("parsed auth fields = (%q, %q)", m.AuthHeaderName, m.AuthScheme)
+	}
+	upd := *m
+	upd.Timeout = 120
+	if err := cs.UpdateModel("litellm", upd); err != nil {
+		t.Fatalf("UpdateModel: %v", err)
+	}
+	m2 := FindModel(cs.Get(), "litellm")
+	if m2.AuthHeaderName != "x-litellm-api-key" || m2.AuthScheme != AuthSchemeRaw {
+		t.Fatalf("auth fields lost after UpdateModel: (%q, %q)", m2.AuthHeaderName, m2.AuthScheme)
+	}
+}

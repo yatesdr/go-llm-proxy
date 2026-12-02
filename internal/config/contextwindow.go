@@ -21,8 +21,8 @@ func DetectContextWindows(cs *ConfigStore) {
 	client.Timeout = 10 * time.Second
 
 	for i := range cfg.Models {
-		m := &cfg.Models[i]
-		go detectOne(client, cs, m.Name, m.Backend, m.Model, m.APIKey, m.Type, m.ContextWindow)
+		m := cfg.Models[i]
+		go detectOne(client, cs, m)
 	}
 }
 
@@ -30,13 +30,18 @@ func DetectContextWindows(cs *ConfigStore) {
 // returns a positive value (the live backend is more authoritative than a
 // hand-edited config). The configured value is the fallback: if detection
 // errors or returns 0, whatever was in config.yaml is left in place.
-func detectOne(client *http.Client, cs *ConfigStore, name, backend, modelID, apiKey, backendType string, configured int) {
+func detectOne(client *http.Client, cs *ConfigStore, model ModelConfig) {
+	name := model.Name
+	backend := model.Backend
+	modelID := model.Model
+	configured := model.ContextWindow
+
 	var ctxWindow int
 	var err error
 
-	switch backendType {
+	switch model.Type {
 	case BackendAnthropic:
-		ctxWindow, err = detectAnthropic(client, backend, modelID, apiKey)
+		ctxWindow, err = detectAnthropic(client, model)
 	case BackendBedrock:
 		// Bedrock has no API endpoint that returns model context window;
 		// GetFoundationModel reports modality/region but not max tokens,
@@ -46,7 +51,7 @@ func detectOne(client *http.Client, cs *ConfigStore, name, backend, modelID, api
 		// stand.
 		ctxWindow = lookupBedrockContextWindow(modelID)
 	default:
-		ctxWindow, err = detectOpenAI(client, backend, modelID, apiKey)
+		ctxWindow, err = detectOpenAI(client, model)
 	}
 
 	if err != nil {
@@ -120,12 +125,13 @@ func (cs *ConfigStore) setDetectedContextWindow(name, backend, modelID string, c
 
 // detectOpenAI queries GET /models on an OpenAI-compatible backend and
 // extracts max_model_len from the matching model entry.
-func detectOpenAI(client *http.Client, backend, modelID, apiKey string) (int, error) {
-	base := strings.TrimRight(backend, "/")
+func detectOpenAI(client *http.Client, model ModelConfig) (int, error) {
+	base := strings.TrimRight(model.Backend, "/")
+	modelID := model.Model
 
 	// Try llama.cpp /props endpoint first — it reports actual runtime n_ctx
 	// (respects --ctx-size), unlike /models which reports n_ctx_train.
-	if ctxWindow := detectLlamaCppProps(client, base, apiKey); ctxWindow > 0 {
+	if ctxWindow := detectLlamaCppProps(client, base, model); ctxWindow > 0 {
 		return ctxWindow, nil
 	}
 
@@ -136,9 +142,7 @@ func detectOpenAI(client *http.Client, backend, modelID, apiKey string) (int, er
 	if err != nil {
 		return 0, err
 	}
-	if apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-	}
+	ApplyUpstreamAuthHeaders(req, model)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -195,7 +199,7 @@ func detectOpenAI(client *http.Client, backend, modelID, apiKey string) (int, er
 
 // detectLlamaCppProps queries the llama.cpp /props endpoint to get the actual
 // runtime context size (n_ctx) which respects --ctx-size configuration.
-func detectLlamaCppProps(client *http.Client, base, apiKey string) int {
+func detectLlamaCppProps(client *http.Client, base string, model ModelConfig) int {
 	// Strip /v1 suffix if present to get the server root.
 	propsBase := strings.TrimSuffix(base, "/v1")
 	propsURL := propsBase + "/props"
@@ -204,9 +208,7 @@ func detectLlamaCppProps(client *http.Client, base, apiKey string) int {
 	if err != nil {
 		return 0
 	}
-	if apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-	}
+	ApplyUpstreamAuthHeaders(req, model)
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -331,17 +333,15 @@ var bedrockContextWindows = map[string]int{
 
 // detectAnthropic queries GET /v1/models/{model_id} on an Anthropic backend
 // and extracts max_input_tokens.
-func detectAnthropic(client *http.Client, backend, modelID, apiKey string) (int, error) {
-	base := strings.TrimRight(backend, "/")
-	modelURL := base + "/v1/models/" + modelID
+func detectAnthropic(client *http.Client, model ModelConfig) (int, error) {
+	base := strings.TrimRight(model.Backend, "/")
+	modelURL := base + "/v1/models/" + model.Model
 
 	req, err := http.NewRequest(http.MethodGet, modelURL, nil)
 	if err != nil {
 		return 0, err
 	}
-	if apiKey != "" {
-		req.Header.Set("X-Api-Key", apiKey)
-	}
+	ApplyUpstreamAuthHeaders(req, model)
 	req.Header.Set("Anthropic-Version", "2023-06-01")
 
 	resp, err := client.Do(req)

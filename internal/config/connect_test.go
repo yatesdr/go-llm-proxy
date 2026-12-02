@@ -309,7 +309,7 @@ func TestConnectURLContextWindowDetection(t *testing.T) {
 	httputil.SetConnect(hub.URL, "")
 	t.Cleanup(func() { httputil.SetConnect("", "") })
 
-	got, err := detectOpenAI(httputil.NewHTTPClient(), "connect://site-a/glm/v1", "m", "")
+	got, err := detectOpenAI(httputil.NewHTTPClient(), ModelConfig{Backend: "connect://site-a/glm/v1", Model: "m"})
 	if err != nil || got != 65536 {
 		t.Fatalf("detectOpenAI via connect = %d, %v (paths %v)", got, err, gotPaths)
 	}

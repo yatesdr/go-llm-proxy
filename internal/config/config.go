@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -247,6 +248,9 @@ const (
 	BackendAnthropic = "anthropic"
 	BackendBedrock   = "bedrock"
 
+	AuthSchemeBearer = "bearer"
+	AuthSchemeRaw    = "raw"
+
 	ResponsesModeAuto      = ""          // default: probe backend, cache result
 	ResponsesModeNative    = "native"    // always passthrough
 	ResponsesModeTranslate = "translate" // always translate to Chat Completions
@@ -276,6 +280,8 @@ type SamplingDefaults struct {
 type ModelConfig struct {
 	Name             string            `yaml:"name"`
 	Backends         []BackendConfig   `yaml:"backends"`                     // all replicas serving this logical model
+	AuthHeaderName   string            `yaml:"auth_header_name,omitempty"`   // optional upstream auth header name override
+	AuthScheme       string            `yaml:"auth_scheme,omitempty"`        // optional upstream auth scheme override: bearer or raw
 	Model            string            `yaml:"model"`                        // model name to send to the backend (if different from Name)
 	Timeout          int               `yaml:"timeout"`                      // request timeout in seconds (default 300)
 	Type             string            `yaml:"type"`                         // backend type: "" or "openai" (default), "anthropic"
@@ -818,6 +824,16 @@ func validateConfig(cfg *Config) error {
 			return fmt.Errorf("model %q has unknown messages_mode %q (must be %q, %q, or omitted)", m.Name, m.MessagesMode, MessagesModeNative, MessagesModeTranslate)
 		}
 
+		if m.AuthHeaderName != "" && !isValidHTTPHeaderName(m.AuthHeaderName) {
+			return fmt.Errorf("model %q has invalid auth_header_name %q", m.Name, m.AuthHeaderName)
+		}
+
+		switch m.AuthScheme {
+		case "", AuthSchemeBearer, AuthSchemeRaw:
+		default:
+			return fmt.Errorf("model %q has unknown auth_scheme %q (must be %q, %q, or omitted)", m.Name, m.AuthScheme, AuthSchemeBearer, AuthSchemeRaw)
+		}
+
 		if d := m.Defaults; d != nil && d.ReasoningEffort != nil && strings.TrimSpace(*d.ReasoningEffort) == "" {
 			return fmt.Errorf("model %q has empty reasoning_effort", m.Name)
 		}
@@ -1039,6 +1055,64 @@ func validateConfig(cfg *Config) error {
 	}
 
 	return nil
+}
+
+// isValidHTTPHeaderName reports whether s is a non-empty RFC 9110 header field
+// token (letters, digits, and token punctuation — no whitespace, colons, or
+// control characters).
+func isValidHTTPHeaderName(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		isTchar := isAlphaNum || strings.IndexByte("!#$%&'*+-.^_`|~", c) >= 0
+		if !isTchar {
+			return false
+		}
+	}
+	return true
+}
+
+// UpstreamAuthConfig returns the effective upstream auth header name and scheme.
+func (m ModelConfig) UpstreamAuthConfig() (headerName, scheme string) {
+	headerName = m.AuthHeaderName
+	scheme = m.AuthScheme
+
+	if headerName == "" {
+		if m.Type == BackendAnthropic {
+			headerName = "X-Api-Key"
+		} else {
+			headerName = "Authorization"
+		}
+	}
+
+	if scheme == "" {
+		if strings.EqualFold(headerName, "Authorization") {
+			scheme = AuthSchemeBearer
+		} else {
+			scheme = AuthSchemeRaw
+		}
+	}
+
+	return headerName, scheme
+}
+
+// ApplyUpstreamAuthHeaders writes the configured upstream auth header for a
+// model when APIKey is set.
+func ApplyUpstreamAuthHeaders(req *http.Request, m ModelConfig) {
+	if m.APIKey == "" {
+		return
+	}
+
+	headerName, scheme := m.UpstreamAuthConfig()
+	switch scheme {
+	case AuthSchemeRaw:
+		req.Header.Set(headerName, m.APIKey)
+	default:
+		req.Header.Set(headerName, "Bearer "+m.APIKey)
+	}
 }
 
 // ApplySamplingDefaults injects default sampling parameters into a Chat Completions

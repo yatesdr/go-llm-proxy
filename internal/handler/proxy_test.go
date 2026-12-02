@@ -376,3 +376,99 @@ func TestProxyHandler_NonStreaming_UnparseableResponse(t *testing.T) {
 		t.Fatalf("expected raw response passthrough, got: %s", w.Body.String())
 	}
 }
+
+func TestProxyCustomUpstreamAuthHeader(t *testing.T) {
+	var gotCustom, gotAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCustom = r.Header.Get("X-Litellm-Api-Key")
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"chatcmpl-1","choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer ts.Close()
+
+	cs := config.NewTestConfigStore(&config.Config{
+		Models: []config.ModelConfig{{
+			Name:           "litellm-model",
+			Model:          "litellm-model",
+			Backend:        ts.URL + "/v1",
+			APIKey:         "secret-lt-key",
+			AuthHeaderName: "x-litellm-api-key",
+			AuthScheme:     config.AuthSchemeRaw,
+			Timeout:        30,
+		}},
+	})
+	proxy := NewProxyHandler(cs, nil, nil)
+
+	body := `{"model":"litellm-model","messages":[{"role":"user","content":"Hi"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer client-proxy-key")
+	w := httptest.NewRecorder()
+	proxy.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if gotCustom != "secret-lt-key" {
+		t.Errorf("X-Litellm-Api-Key = %q, want secret-lt-key", gotCustom)
+	}
+	if gotAuth != "" {
+		t.Errorf("Authorization should not be sent, got %q", gotAuth)
+	}
+}
+
+func TestMessagesAndResponsesCustomUpstreamAuthHeader(t *testing.T) {
+	var gotHeaders []string
+	var gotAuths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeaders = append(gotHeaders, r.Header.Get("X-Litellm-Api-Key"))
+		gotAuths = append(gotAuths, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"chatcmpl-1","model":"litellm-model","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`))
+	}))
+	defer ts.Close()
+
+	cs := config.NewTestConfigStore(&config.Config{
+		Models: []config.ModelConfig{{
+			Name:           "litellm-model",
+			Model:          "litellm-model",
+			Backend:        ts.URL + "/v1",
+			APIKey:         "secret-lt-key",
+			AuthHeaderName: "x-litellm-api-key",
+			AuthScheme:     config.AuthSchemeRaw,
+			ResponsesMode:  config.ResponsesModeTranslate,
+			Timeout:        30,
+		}},
+	})
+
+	msgH := NewMessagesHandler(cs, nil, nil)
+	mreq := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"litellm-model","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}`))
+	mreq.Header.Set("Content-Type", "application/json")
+	mw := httptest.NewRecorder()
+	msgH.ServeHTTP(mw, mreq)
+	if mw.Code != http.StatusOK {
+		t.Fatalf("messages status = %d: %s", mw.Code, mw.Body.String())
+	}
+
+	respH := NewResponsesHandler(cs, nil, nil)
+	rreq := httptest.NewRequest(http.MethodPost, "/v1/responses", strings.NewReader(`{"model":"litellm-model","input":"hi"}`))
+	rreq.Header.Set("Content-Type", "application/json")
+	rw := httptest.NewRecorder()
+	respH.ServeHTTP(rw, rreq)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("responses status = %d: %s", rw.Code, rw.Body.String())
+	}
+
+	if len(gotHeaders) != 2 {
+		t.Fatalf("expected 2 upstream calls, got %d", len(gotHeaders))
+	}
+	for i := range gotHeaders {
+		if gotHeaders[i] != "secret-lt-key" {
+			t.Errorf("call %d X-Litellm-Api-Key = %q, want secret-lt-key", i, gotHeaders[i])
+		}
+		if gotAuths[i] != "" {
+			t.Errorf("call %d Authorization should be empty, got %q", i, gotAuths[i])
+		}
+	}
+}

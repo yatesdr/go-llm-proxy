@@ -128,10 +128,12 @@ models:
 | `name` | yes | — | Model name clients use in requests |
 | `backends` | yes | — | One or more upstream replicas (see [Model backend lists](#model-backend-lists)) |
 | `backends[].url` | yes | — | Upstream base URL (see [Backend URL routing](#backend-url-routing)) |
-| `backends[].api_key` | no | — | Token sent upstream (`Bearer` for OpenAI, `x-api-key` for Anthropic) |
+| `backends[].api_key` | no | — | Upstream API key value |
 | `backends[].weight` | no | `1` | Relative capacity share |
 | `backends[].max_inflight` | no | `0` | Spill to another replica beyond this count; `0` is unlimited |
 | `backends[].disabled` | no | `false` | Keep configured but exclude from routing |
+| `auth_header_name` | no | backend-specific default | Header used when sending `api_key` upstream |
+| `auth_scheme` | no | backend-specific default | How `api_key` is formatted: `"bearer"` or `"raw"` |
 | `model` | no | same as `name` | Model name sent to the backend (for rewriting) |
 | `timeout` | no | `300` | Request timeout in seconds |
 | `type` | no | `"openai"` | Backend protocol: `"openai"`, `"anthropic"`, or `"bedrock"` (see [Bedrock backends](#bedrock-backends)) |
@@ -140,6 +142,32 @@ models:
 | `messages_mode` | no | `"auto"` | Messages API handling: `"auto"`, `"native"`, or `"translate"` (see [Messages mode](#messages-mode)) |
 | `context_window` | no | `0` | Max context tokens. `0` = auto-detect from backend at startup |
 | `defaults` | no | — | Default sampling parameters (see below) |
+
+### Upstream auth behavior
+
+By default, the proxy sends `api_key` using the backend's standard auth style:
+
+- OpenAI-compatible: `Authorization: Bearer <api_key>`
+- Anthropic: `X-Api-Key: <api_key>`
+- Bedrock API-key mode: `Authorization: Bearer <api_key>`
+
+Override that per model with `auth_header_name` and `auth_scheme`:
+
+- `auth_scheme: bearer` sends `<Header-Name>: Bearer <api_key>`
+- `auth_scheme: raw` sends `<Header-Name>: <api_key>`
+- When `auth_scheme` is omitted, `Authorization` defaults to `bearer` and any other header defaults to `raw`.
+
+Example (LiteLLM or custom gateway expecting a raw custom header):
+
+```yaml
+models:
+  - name: custom-gateway
+    backends:
+      - url: https://example.com/openai/v1
+        api_key: your-key
+    auth_header_name: x-litellm-api-key
+    auth_scheme: raw
+```
 
 ### Per-model sampling defaults
 

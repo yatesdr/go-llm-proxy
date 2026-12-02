@@ -119,9 +119,7 @@ func (h *ResponsesHandler) probeNativeRoute(ctx context.Context, model *config.M
 	if err != nil {
 		return false, false
 	}
-	if model.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+model.APIKey)
-	}
+	applyBackendAuthHeaders(req, model)
 	resp, err := h.client.Do(req)
 	if err != nil {
 		return false, false
@@ -231,9 +229,7 @@ func (h *ResponsesHandler) tryNativePassthrough(ctx context.Context, disarm func
 	if v := r.Header.Get("X-Request-ID"); v != "" {
 		upReq.Header.Set("X-Request-ID", v)
 	}
-	if model.APIKey != "" {
-		upReq.Header.Set("Authorization", "Bearer "+model.APIKey)
-	}
+	applyBackendAuthHeaders(upReq, model)
 
 	resp, err := h.client.Do(upReq)
 	if err != nil {
@@ -526,9 +522,7 @@ func (h *ResponsesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if v := r.Header.Get("X-Request-ID"); v != "" {
 		upReq.Header.Set("X-Request-ID", v)
 	}
-	if model.APIKey != "" {
-		upReq.Header.Set("Authorization", "Bearer "+model.APIKey)
-	}
+	applyBackendAuthHeaders(upReq, model)
 
 	slog.Info("proxying responses request", "model", req.Model, "key", keyName)
 

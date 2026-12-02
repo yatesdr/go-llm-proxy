@@ -314,9 +314,7 @@ func (h *MessagesHandler) callDecision(ctx context.Context, r *http.Request, mod
 	if v := r.Header.Get("X-Request-ID"); v != "" {
 		upReq.Header.Set("X-Request-ID", v)
 	}
-	if model.APIKey != "" {
-		upReq.Header.Set("Authorization", "Bearer "+model.APIKey)
-	}
+	applyBackendAuthHeaders(upReq, model)
 	resp, err := h.client.Do(upReq)
 	if err != nil || (resp != nil && resp.StatusCode >= 400) {
 		lb.RecordAttempt(model.Backend, statusOf(resp), err, r.Context().Err() != nil)
@@ -405,9 +403,7 @@ func (h *MessagesHandler) warmTranscript(r *http.Request, model *config.ModelCon
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if model.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+model.APIKey)
-	}
+	applyBackendAuthHeaders(req, model)
 	resp, err := h.client.Do(req)
 	if err != nil {
 		slog.Debug("auto mode transcript warm-up failed", "error", err)

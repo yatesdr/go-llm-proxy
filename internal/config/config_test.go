@@ -1,6 +1,8 @@
 package config
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -506,6 +508,98 @@ func TestApplyPasswordEnvDefaults_BothUnsetStaysEmpty(t *testing.T) {
 	}
 	if cfg.UsageDashboardPassword != "" {
 		t.Errorf("expected empty usage dashboard password, got %q", cfg.UsageDashboardPassword)
+	}
+}
+
+func TestUpstreamAuthConfigAndHeaders(t *testing.T) {
+	tests := []struct {
+		name       string
+		model      ModelConfig
+		wantHeader string
+		wantValue  string
+		absent     string
+	}{
+		{
+			name:       "openai default",
+			model:      ModelConfig{APIKey: "sk-1", Type: BackendOpenAI},
+			wantHeader: "Authorization",
+			wantValue:  "Bearer sk-1",
+		},
+		{
+			name:       "anthropic default",
+			model:      ModelConfig{APIKey: "ant-1", Type: BackendAnthropic},
+			wantHeader: "X-Api-Key",
+			wantValue:  "ant-1",
+		},
+		{
+			name:       "custom raw header",
+			model:      ModelConfig{APIKey: "lt-key", AuthHeaderName: "x-litellm-api-key", AuthScheme: AuthSchemeRaw},
+			wantHeader: "X-Litellm-Api-Key",
+			wantValue:  "lt-key",
+			absent:     "Authorization",
+		},
+		{
+			name:       "custom header defaults to raw",
+			model:      ModelConfig{APIKey: "lt-key", AuthHeaderName: "x-litellm-api-key"},
+			wantHeader: "X-Litellm-Api-Key",
+			wantValue:  "lt-key",
+			absent:     "Authorization",
+		},
+		{
+			name:       "lowercase authorization defaults to bearer",
+			model:      ModelConfig{APIKey: "tok", AuthHeaderName: "authorization"},
+			wantHeader: "Authorization",
+			wantValue:  "Bearer tok",
+		},
+		{
+			name:       "custom header with explicit bearer",
+			model:      ModelConfig{APIKey: "tok", AuthHeaderName: "X-Proxy-Auth", AuthScheme: AuthSchemeBearer},
+			wantHeader: "X-Proxy-Auth",
+			wantValue:  "Bearer tok",
+		},
+		{
+			name:   "empty api key sends nothing",
+			model:  ModelConfig{AuthHeaderName: "x-litellm-api-key", AuthScheme: AuthSchemeRaw},
+			absent: "X-Litellm-Api-Key",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "http://example.com/v1/chat/completions", nil)
+			ApplyUpstreamAuthHeaders(req, tc.model)
+			if tc.wantHeader != "" {
+				if got := req.Header.Get(tc.wantHeader); got != tc.wantValue {
+					t.Errorf("header %s = %q, want %q", tc.wantHeader, got, tc.wantValue)
+				}
+			}
+			if tc.absent != "" {
+				if got := req.Header.Get(tc.absent); got != "" {
+					t.Errorf("expected header %s to be absent, got %q", tc.absent, got)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateConfig_AuthHeaderAndScheme(t *testing.T) {
+	base := func(header, scheme string) *Config {
+		return &Config{
+			Models: []ModelConfig{{
+				Name:           "m",
+				Backends:       []BackendConfig{{URL: "http://localhost:8000/v1", APIKey: "k"}},
+				AuthHeaderName: header,
+				AuthScheme:     scheme,
+			}},
+		}
+	}
+	if err := validateConfig(base("x-litellm-api-key", "raw")); err != nil {
+		t.Fatalf("valid custom auth rejected: %v", err)
+	}
+	if err := validateConfig(base("bad header", "raw")); err == nil {
+		t.Error("expected error for invalid auth_header_name with whitespace")
+	}
+	if err := validateConfig(base("X-Test", "basic")); err == nil {
+		t.Error("expected error for unknown auth_scheme")
 	}
 }
 

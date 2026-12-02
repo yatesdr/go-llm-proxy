@@ -203,9 +203,7 @@ func sendAnthropicMessagesHTTP(
 			}
 		}
 	}
-	if model.APIKey != "" {
-		req.Header.Set("X-Api-Key", model.APIKey)
-	}
+	applyBackendAuthHeaders(req, model)
 	return client.Do(req)
 }
 

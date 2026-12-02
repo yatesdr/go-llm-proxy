@@ -103,6 +103,7 @@ func (h *AdminHandler) ModelsData(w http.ResponseWriter, r *http.Request) {
 		backends := backendData(m.Backends, backendHealth)
 		entry := map[string]any{
 			"name": m.Name, "type": m.Type, "model": m.Model, "timeout": m.Timeout,
+			"auth_header_name": m.AuthHeaderName, "auth_scheme": m.AuthScheme,
 			"context_window": m.ContextWindow, "supports_vision": m.SupportsVision, "supports_audio": m.SupportsAudio, "code_link": m.CodeLink,
 			"force_pipeline": m.ForcePipeline, "rewrite_vision": m.RewriteVision, "rewrite_documents": m.RewriteDocuments, "rewrite_web_search": m.RewriteWebSearch, "responses_mode": m.ResponsesMode,
 			"messages_mode": m.MessagesMode, "backends": backends,
@@ -309,6 +310,8 @@ func (h *AdminHandler) BackendsProbe(w http.ResponseWriter, r *http.Request) {
 		URL, Model, Type string
 		UpstreamModel    string  `json:"upstream_model"`
 		APIKey           *string `json:"api_key"`
+		AuthHeaderName   *string `json:"auth_header_name"`
+		AuthScheme       *string `json:"auth_scheme"`
 	}
 	if err := decodeJSONBody(r, &req, 16*1024); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid request body")
@@ -318,22 +321,35 @@ func (h *AdminHandler) BackendsProbe(w http.ResponseWriter, r *http.Request) {
 		httputil.WriteError(w, http.StatusBadRequest, "url must be a valid http(s) or connect:// URL")
 		return
 	}
+	existingModel := config.FindModel(h.cs.Get(), req.Model)
 	key := ""
 	if req.APIKey != nil {
 		key = *req.APIKey
-	} else if m := config.FindModel(h.cs.Get(), req.Model); m != nil {
-		for _, b := range m.Backends {
+	} else if existingModel != nil {
+		for _, b := range existingModel.Backends {
 			if b.URL == req.URL {
 				key = b.APIKey
 				break
 			}
 		}
 	}
+	authHeaderName := ""
+	if req.AuthHeaderName != nil {
+		authHeaderName = *req.AuthHeaderName
+	} else if existingModel != nil {
+		authHeaderName = existingModel.AuthHeaderName
+	}
+	authScheme := ""
+	if req.AuthScheme != nil {
+		authScheme = *req.AuthScheme
+	} else if existingModel != nil {
+		authScheme = existingModel.AuthScheme
+	}
 	detectModel := req.UpstreamModel
 	if detectModel == "" {
 		detectModel = req.Model
 	}
-	writeJSON(w, http.StatusOK, config.ProbeBackendForModel(req.URL, key, req.Type, detectModel))
+	writeJSON(w, http.StatusOK, config.ProbeBackendForModelWithAuth(req.URL, key, req.Type, authHeaderName, authScheme, detectModel))
 }
 
 type modelInputDTO struct {
@@ -353,7 +369,9 @@ type modelInputDTO struct {
 	RewriteDocuments string              `json:"rewrite_documents"`
 	RewriteWebSearch string              `json:"rewrite_web_search"`
 	Backends         []backendInputDTO   `json:"backends"`
-	APIKey           *string             `json:"api_key"` // legacy admin client
+	APIKey           *string             `json:"api_key"`          // legacy admin client
+	AuthHeaderName   *string             `json:"auth_header_name"` // preserved when omitted for compatibility with older admin clients
+	AuthScheme       *string             `json:"auth_scheme"`      // preserved when omitted for compatibility with older admin clients
 	Region           string              `json:"region"`
 	AWSAccessKey     string              `json:"aws_access_key"`
 	AWSSecretKey     *string             `json:"aws_secret_key"`
@@ -428,6 +446,16 @@ func (d *modelInputDTO) toConfig(cfg *config.Config, originalName string) (confi
 		m.MessagesMode = *d.MessagesMode
 	} else if existing != nil {
 		m.MessagesMode = existing.MessagesMode
+	}
+	if d.AuthHeaderName != nil {
+		m.AuthHeaderName = *d.AuthHeaderName
+	} else if existing != nil {
+		m.AuthHeaderName = existing.AuthHeaderName
+	}
+	if d.AuthScheme != nil {
+		m.AuthScheme = *d.AuthScheme
+	} else if existing != nil {
+		m.AuthScheme = existing.AuthScheme
 	}
 	// developer_role is config-only (no admin UI field): keep it across edits.
 	if existing != nil {
@@ -522,6 +550,7 @@ func modelModalHTML() string {
         <h3 style="margin-bottom:6px">Backends</h3>
         <div class="field-grid" style="margin-bottom:12px">
           <div class="field"><label title="The model name sent to every backend below (leave blank to reuse the published model ID), and the API shape they all speak. All backends in this pool must serve the same upstream model.">Upstream model ID</label><div class="secret-row"><input name="model" type="text" placeholder="same as published model ID" style="flex:1"><select name="type" onchange="toggleBedrock()" style="max-width:140px" title="Upstream protocol"><option value="">OpenAI</option><option value="anthropic">Anthropic</option><option value="bedrock">Bedrock</option></select></div></div>
+          <div class="field"><label title="Optional header override for sending each backend's API key (default: Authorization with bearer for OpenAI, X-Api-Key raw for Anthropic).">Auth header &amp; scheme</label><div class="secret-row"><input name="auth_header_name" type="text" placeholder="default for backend type" style="flex:1"><select name="auth_scheme" style="max-width:120px" title="API key header format"><option value="">Default</option><option value="bearer">bearer</option><option value="raw">raw</option></select></div></div>
           <div class="field checkbox-row"><input id="supportsVision" name="supports_vision" type="checkbox" onchange="updateAutoHints()"><label for="supportsVision">Vision capable</label></div>
           <div class="field checkbox-row"><input id="codeLink" name="code_link" type="checkbox"><label for="codeLink" title="List this model in code-link's launch window (via GET /v1/capabilities). Keys still need permission to use it.">Offer in code-link</label></div>
         </div>
@@ -689,7 +718,7 @@ function saveHelpers(){
     flash('Model helpers saved','success');loadModels();
   });
 }
-function openModel(name){var m=name?chatState.models.find(function(x){return x.name===name;}):null;chatState.editing=name;var f=document.getElementById('modelForm');f.reset();document.getElementById('modelTitle').textContent=m?name:'Add model';document.getElementById('backendRows').innerHTML='';if(m){['name','type','model','timeout','context_window','region','aws_access_key','responses_mode'].forEach(function(k){if(f.elements[k])f.elements[k].value=m[k]||'';});f.elements.supports_vision.checked=!!m.supports_vision;f.elements.code_link.checked=!!m.code_link;f.elements.rewrite_vision.value=m.rewrite_vision||(m.force_pipeline?'on':'');f.elements.rewrite_documents.value=m.rewrite_documents||(m.force_pipeline?'on':'');f.elements.rewrite_web_search.value=m.rewrite_web_search||(m.force_pipeline?'on':'');var d=m.defaults||{};['temperature','top_p','top_k','reasoning_effort'].forEach(function(k){f.elements[k].value=d[k]==null?'':d[k];});(m.backends||[]).forEach(addBackend);}else{f.elements.timeout.value=300;addBackend(null);}toggleBedrock();updateAutoHints();document.getElementById('modelErr').style.display='none';document.getElementById('modelModal').classList.add('open');}
+function openModel(name){var m=name?chatState.models.find(function(x){return x.name===name;}):null;chatState.editing=name;var f=document.getElementById('modelForm');f.reset();document.getElementById('modelTitle').textContent=m?name:'Add model';document.getElementById('backendRows').innerHTML='';if(m){['name','type','model','auth_header_name','auth_scheme','timeout','context_window','region','aws_access_key','responses_mode'].forEach(function(k){if(f.elements[k])f.elements[k].value=m[k]||'';});f.elements.supports_vision.checked=!!m.supports_vision;f.elements.code_link.checked=!!m.code_link;f.elements.rewrite_vision.value=m.rewrite_vision||(m.force_pipeline?'on':'');f.elements.rewrite_documents.value=m.rewrite_documents||(m.force_pipeline?'on':'');f.elements.rewrite_web_search.value=m.rewrite_web_search||(m.force_pipeline?'on':'');var d=m.defaults||{};['temperature','top_p','top_k','reasoning_effort'].forEach(function(k){f.elements[k].value=d[k]==null?'':d[k];});(m.backends||[]).forEach(addBackend);}else{f.elements.timeout.value=300;addBackend(null);}toggleBedrock();updateAutoHints();document.getElementById('modelErr').style.display='none';document.getElementById('modelModal').classList.add('open');}
 function closeModel(){document.getElementById('modelModal').classList.remove('open');chatState.editing=null;}
 function toggleBedrock(){document.getElementById('bedrockFields').style.display=document.getElementById('modelForm').elements.type.value==='bedrock'?'':'none';}
 function updateAutoHints(){
@@ -717,7 +746,7 @@ row.querySelector('.be-key').oninput=function(){row.dataset.clearKey='0';};
 row.querySelector('.be-clearkey').onclick=function(){var i=row.querySelector('.be-key');i.value='';i.placeholder='will be cleared on save';row.dataset.clearKey='1';};
 row.querySelector('.be-test').onclick=function(){testBackend(row);};
 document.getElementById('backendRows').appendChild(row);}
-function testBackend(row){var u=row.querySelector('.be-url').value.trim(),key=row.querySelector('.be-key').value,s=row.querySelector('.be-status');row.querySelector('.be-note').style.display='';if(!u){s.textContent='Enter a URL';return;}s.textContent='Testing\u2026';var body={url:u,model:chatState.editing||'',upstream_model:(document.getElementById('modelForm').elements.model.value.trim()||document.getElementById('modelForm').elements.name.value.trim()),type:document.getElementById('modelForm').elements.type.value};if(key)body.api_key=key;apiPost('/admin/backends/probe',body).then(function(r){
+function testBackend(row){var u=row.querySelector('.be-url').value.trim(),key=row.querySelector('.be-key').value,s=row.querySelector('.be-status'),mf=document.getElementById('modelForm');row.querySelector('.be-note').style.display='';if(!u){s.textContent='Enter a URL';return;}s.textContent='Testing\u2026';var body={url:u,model:chatState.editing||'',upstream_model:(mf.elements.model.value.trim()||mf.elements.name.value.trim()),type:mf.elements.type.value,auth_header_name:mf.elements.auth_header_name.value.trim(),auth_scheme:mf.elements.auth_scheme.value};if(key)body.api_key=key;apiPost('/admin/backends/probe',body).then(function(r){
   if(!r.ok){s.innerHTML='';s.textContent=(r.json.error&&r.json.error.message)||'Failed';s.style.color='var(--danger)';return;}
   var txt=r.json.engine?'Connected \u00b7 '+r.json.engine:'Connected';
   if(r.json.context_window){
@@ -735,8 +764,8 @@ function detectContextWindow(btn){
   var status=document.getElementById('ctxDetectStatus');
   status.style.display='';
   if(!row){status.textContent='Add a backend URL first.';status.style.color='var(--red)';return;}
-  var u=row.querySelector('.be-url').value.trim(),key=row.querySelector('.be-key').value;
-  var body={url:u,model:chatState.editing||'',upstream_model:(document.getElementById('modelForm').elements.model.value.trim()||document.getElementById('modelForm').elements.name.value.trim()),type:document.getElementById('modelForm').elements.type.value};
+  var u=row.querySelector('.be-url').value.trim(),key=row.querySelector('.be-key').value,mf=document.getElementById('modelForm');
+  var body={url:u,model:chatState.editing||'',upstream_model:(mf.elements.model.value.trim()||mf.elements.name.value.trim()),type:mf.elements.type.value,auth_header_name:mf.elements.auth_header_name.value.trim(),auth_scheme:mf.elements.auth_scheme.value};
   if(key)body.api_key=key;
   btn.disabled=true;status.textContent='Checking '+u+'\u2026';status.style.color='var(--steel)';
   apiPost('/admin/backends/probe',body).then(function(r){
@@ -753,7 +782,7 @@ function detectContextWindow(btn){
   });
 }
 function collectBackends(){return Array.from(document.querySelectorAll('#backendRows .be-row-wrap')).map(function(r){var b={url:r.querySelector('.be-url').value.trim(),weight:parseInt(r.querySelector('.be-weight').value,10)||1,max_inflight:parseInt(r.querySelector('.be-max').value,10)||0,disabled:r.querySelector('.be-disabled').checked};var k=r.querySelector('.be-key').value;if(k)b.api_key=k;else if(r.dataset.clearKey==='1')b.api_key='';return b;});}
-function saveModel(e){e.preventDefault();var f=e.target,backends=collectBackends(),err=document.getElementById('modelErr');err.style.display='none';if(!f.elements.name.value.trim()||!backends.length||backends.some(function(b){return !b.url;})){err.textContent='Name and at least one backend URL are required.';err.style.display='block';return;}var body={name:f.elements.name.value.trim(),type:f.elements.type.value,model:f.elements.model.value.trim(),responses_mode:f.elements.responses_mode.value,timeout:parseInt(f.elements.timeout.value,10)||300,context_window:parseInt(f.elements.context_window.value,10)||0,supports_vision:f.elements.supports_vision.checked,code_link:f.elements.code_link.checked,rewrite_vision:f.elements.rewrite_vision.value,rewrite_documents:f.elements.rewrite_documents.value,rewrite_web_search:f.elements.rewrite_web_search.value,region:f.elements.region.value.trim(),aws_access_key:f.elements.aws_access_key.value.trim(),backends:backends};var d={};['temperature','top_p'].forEach(function(k){if(f.elements[k].value!=='')d[k]=parseFloat(f.elements[k].value);});if(f.elements.top_k.value!=='')d.top_k=parseInt(f.elements.top_k.value,10);if(f.elements.reasoning_effort.value)d.reasoning_effort=f.elements.reasoning_effort.value;body.defaults=d;if(f.elements.aws_secret_key.value)body.aws_secret_key=f.elements.aws_secret_key.value;if(f.elements.aws_session_token.value)body.aws_session_token=f.elements.aws_session_token.value;var payload=chatState.editing?{action:'update',original_name:chatState.editing,model:body}:{action:'add',model:body};var btn=document.getElementById('modelSave');btn.disabled=true;apiPost('/admin/models/mutate',payload).then(function(r){btn.disabled=false;if(!r.ok){err.textContent=r.json.error&&r.json.error.message||'Save failed';err.style.display='block';return;}closeModel();flash('Model saved','success');loadModels();});}
+function saveModel(e){e.preventDefault();var f=e.target,backends=collectBackends(),err=document.getElementById('modelErr');err.style.display='none';if(!f.elements.name.value.trim()||!backends.length||backends.some(function(b){return !b.url;})){err.textContent='Name and at least one backend URL are required.';err.style.display='block';return;}var body={name:f.elements.name.value.trim(),type:f.elements.type.value,model:f.elements.model.value.trim(),auth_header_name:f.elements.auth_header_name.value.trim(),auth_scheme:f.elements.auth_scheme.value,responses_mode:f.elements.responses_mode.value,timeout:parseInt(f.elements.timeout.value,10)||300,context_window:parseInt(f.elements.context_window.value,10)||0,supports_vision:f.elements.supports_vision.checked,code_link:f.elements.code_link.checked,rewrite_vision:f.elements.rewrite_vision.value,rewrite_documents:f.elements.rewrite_documents.value,rewrite_web_search:f.elements.rewrite_web_search.value,region:f.elements.region.value.trim(),aws_access_key:f.elements.aws_access_key.value.trim(),backends:backends};var d={};['temperature','top_p'].forEach(function(k){if(f.elements[k].value!=='')d[k]=parseFloat(f.elements[k].value);});if(f.elements.top_k.value!=='')d.top_k=parseInt(f.elements.top_k.value,10);if(f.elements.reasoning_effort.value)d.reasoning_effort=f.elements.reasoning_effort.value;body.defaults=d;if(f.elements.aws_secret_key.value)body.aws_secret_key=f.elements.aws_secret_key.value;if(f.elements.aws_session_token.value)body.aws_session_token=f.elements.aws_session_token.value;var payload=chatState.editing?{action:'update',original_name:chatState.editing,model:body}:{action:'add',model:body};var btn=document.getElementById('modelSave');btn.disabled=true;apiPost('/admin/models/mutate',payload).then(function(r){btn.disabled=false;if(!r.ok){err.textContent=r.json.error&&r.json.error.message||'Save failed';err.style.display='block';return;}closeModel();flash('Model saved','success');loadModels();});}
 function deleteModel(name){openConfirm('Delete model','Delete model <strong>'+esc(name)+'</strong>? Its backends are removed from the running config immediately.','','Delete model',function(){apiPost('/admin/models/mutate',{action:'delete',name:name}).then(function(r){if(!r.ok){flash(r.json.error&&r.json.error.message||'Delete failed','error');return;}flash('Deleted','success');loadModels();});});}
 function switchLLMTab(t){
 var h=t==='helpers',a=t==='aliasing',m=!h&&!a;
