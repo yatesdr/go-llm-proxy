@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Per-model upstream auth header configuration (`auth_header_name`, `auth_scheme: bearer | raw`) so gateways like LiteLLM or custom proxies can receive `api_key` in a custom header instead of `Authorization: Bearer`.
+- Per-model `extra_body` defaults deep-merged into outgoing Chat Completions requests (client keys and `thinking_off` win), e.g. `chat_template_kwargs: {enable_thinking: true}`.
+- Unified `/admin` and `/usage` login session (admins switch between Admin and Usage without a second login; separate viewer passwords stay scoped to `/usage`; password rotation revokes active sessions), refreshed Web UI, and PaddleOCR/Audio endpoints surfaced on the Setup page.
+- Usage SQLite performance & reliability: fixed `modernc.org/sqlite` `_pragma=` DSN syntax so WAL mode and `busy_timeout=5000` actually apply (eliminating `SQLITE_BUSY` errors), added a live-updated `usage_daily_rollup` table with non-blocking chunked backfill and a 15s dashboard cache.
+- Security hardening: quote-safe HTML/JS escaping (`esc`/`escAttr`), fail-closed Qdrant isolation (supporting `batch`, blocking ID-based deletes, scoping `prefetch`), `connect://` identifier validation, cloud-metadata SSRF blocking in admin probes, right-to-left `X-Forwarded-For` parsing, scrubbed/capped upstream error logging, expanded private-IP SSRF ranges, and upgraded to Go 1.27.4 (0 `govulncheck` vulnerabilities).
 - `POST /v1/decisions` (OpenAI's Decisions API) is proxied to the model's
   backend unchanged, like embeddings and rerank; a backend without it
   answers with its own error. Usage logging reads `input_tokens` /
