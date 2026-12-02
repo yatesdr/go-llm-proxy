@@ -135,7 +135,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/yatesdr/go-llm-proxy
+          images: ghcr.io/eidonix-ai/go-llm-proxy
           flavor: |
             latest=false
           tags: |

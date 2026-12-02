@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.8.2 — 2026-12-02
+
+### Added
+- `POST /v1/images/edits` added to `AllowedPaths` so OpenAI-compatible image editing requests (both multipart and JSON) proxy cleanly to image backends.
+
+### Changed
+- Updated repository, GHCR image (`ghcr.io/eidonix-ai/go-llm-proxy`), and documentation links following transfer to the `eidonix-ai` organization.
+
+## v0.8.1 — 2026-12-02
+
+### Fixed
+- Prevented stale pre-`v0.8.0` `Path=/admin` and `Path=/usage` cookies from shadowing the unified `Path=/` login cookie by checking all matching cookies and explicitly expiring legacy cookie paths on login.
+
 ## v0.8.0 — 2026-12-02
 
 ### Added

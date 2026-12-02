@@ -11,9 +11,9 @@ you get before touching the config, and how to turn on the rest.
 
 ```bash
 mkdir -p go-llm-proxy/config && cd go-llm-proxy
-curl -O https://raw.githubusercontent.com/yatesdr/go-llm-proxy/master/docker/docker-compose.yml
-curl -O https://raw.githubusercontent.com/yatesdr/go-llm-proxy/master/docker/.env.example
-curl -o config/config.yaml https://raw.githubusercontent.com/yatesdr/go-llm-proxy/master/config.yaml.example
+curl -O https://raw.githubusercontent.com/eidonix-ai/go-llm-proxy/master/docker/docker-compose.yml
+curl -O https://raw.githubusercontent.com/eidonix-ai/go-llm-proxy/master/docker/.env.example
+curl -o config/config.yaml https://raw.githubusercontent.com/eidonix-ai/go-llm-proxy/master/config.yaml.example
 cp .env.example .env
 ```
 
@@ -107,7 +107,7 @@ docker run --rm \
   -p 127.0.0.1:8080:8080 \
   -v $(pwd)/config:/config \
   -v proxy-data:/data \
-  ghcr.io/yatesdr/go-llm-proxy:latest
+  ghcr.io/eidonix-ai/go-llm-proxy:latest
 ```
 
 ## Enabling features
@@ -165,7 +165,7 @@ trusted_proxies:
 Multi-arch images on GHCR:
 
 ```bash
-docker pull ghcr.io/yatesdr/go-llm-proxy:latest
+docker pull ghcr.io/eidonix-ai/go-llm-proxy:latest
 ```
 
 Supported: `linux/amd64`, `linux/arm64`.

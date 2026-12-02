@@ -1,6 +1,6 @@
 services:
   go-llm-proxy:
-    image: ghcr.io/yatesdr/go-llm-proxy:latest
+    image: ghcr.io/eidonix-ai/go-llm-proxy:latest
     container_name: go-llm-proxy
     restart: unless-stopped
     ports:

@@ -148,7 +148,7 @@ select:focus,input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
     </div>
     <nav class="header-nav">
       <a href="index.html">Home</a>
-      <a href="https://github.com/yatesdr/go-llm-proxy" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/eidonix-ai/go-llm-proxy" target="_blank" rel="noopener">GitHub</a>
     </nav>
   </div>
 </div>
@@ -158,7 +158,7 @@ select:focus,input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
   <!-- Intro -->
   <div class="card">
     <h2>About</h2>
-    <p style="font-size:.92rem;margin-bottom:8px">This tool generates ready-to-use configuration files and start commands for AI coding assistants. Works with any OpenAI-compatible endpoint &mdash; <a href="https://github.com/yatesdr/go-llm-proxy">go-llm-proxy</a>, vLLM, llama-server, Ollama, LiteLLM, or cloud APIs. Prefer not to edit config files? Use the "Start command" output to get a shell script you can run directly.</p>
+    <p style="font-size:.92rem;margin-bottom:8px">This tool generates ready-to-use configuration files and start commands for AI coding assistants. Works with any OpenAI-compatible endpoint &mdash; <a href="https://github.com/eidonix-ai/go-llm-proxy">go-llm-proxy</a>, vLLM, llama-server, Ollama, LiteLLM, or cloud APIs. Prefer not to edit config files? Use the "Start command" output to get a shell script you can run directly.</p>
     <p style="font-size:.88rem;color:var(--muted)">Everything runs client-side. No data is sent to, retained, or collected by any server.</p>
   </div>
 
@@ -171,10 +171,10 @@ select:focus,input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
       <div class="hint">Your OpenAI-compatible endpoint. Include <code>/v1</code> if required by your server.</div>
     </div>
     <div class="checkbox-group" style="margin-top:4px">
-      <label style="font-weight:500"><input type="checkbox" id="chkIsProxy"> Endpoint is <a href="https://github.com/yatesdr/go-llm-proxy" style="font-weight:600;text-transform:none;letter-spacing:0">go-llm-proxy</a></label>
+      <label style="font-weight:500"><input type="checkbox" id="chkIsProxy"> Endpoint is <a href="https://github.com/eidonix-ai/go-llm-proxy" style="font-weight:600;text-transform:none;letter-spacing:0">go-llm-proxy</a></label>
     </div>
     <div id="proxyBlurb" style="margin:8px 0 4px 28px;padding:10px 14px;border:1px solid var(--border);border-radius:6px;font-size:.86rem;line-height:1.6;color:var(--muted);background:#f8fafc;transition:all .2s">
-      <b>go-llm-proxy</b> provides protocol translation between coding assistants and local backends, plus transparent vision/OCR image processing, PDF text extraction, and web search interception for Claude Code, Codex, OpenCode, and Qwen Code. <a href="https://github.com/yatesdr/go-llm-proxy" style="color:var(--muted);transition:color .2s" id="proxyBlurbLink">Learn more &rarr;</a>
+      <b>go-llm-proxy</b> provides protocol translation between coding assistants and local backends, plus transparent vision/OCR image processing, PDF text extraction, and web search interception for Claude Code, Codex, OpenCode, and Qwen Code. <a href="https://github.com/eidonix-ai/go-llm-proxy" style="color:var(--muted);transition:color .2s" id="proxyBlurbLink">Learn more &rarr;</a>
     </div>
     <div class="checkbox-group" id="proxySubOptions" style="margin-left:28px;opacity:.45;pointer-events:none;transition:opacity .2s">
       <label><input type="checkbox" id="chkWebSearch"> Web search enabled on proxy (Tavily/Brave)</label>
@@ -369,7 +369,7 @@ select:focus,input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
   <!-- Web Search -->
   <div class="card" style="margin-top:24px">
     <h2>Web Search</h2>
-    <p style="margin-bottom:10px">Local LLM backends don't support the web search tools that coding assistants request. <a href="https://github.com/yatesdr/go-llm-proxy">go-llm-proxy</a> solves this by intercepting search tool calls, executing them via <a href="https://tavily.com">Tavily</a> or <a href="https://brave.com/search/api/">Brave Search</a>, and injecting results back into the conversation &mdash; transparently, with no client-side setup.</p>
+    <p style="margin-bottom:10px">Local LLM backends don't support the web search tools that coding assistants request. <a href="https://github.com/eidonix-ai/go-llm-proxy">go-llm-proxy</a> solves this by intercepting search tool calls, executing them via <a href="https://tavily.com">Tavily</a> or <a href="https://brave.com/search/api/">Brave Search</a>, and injecting results back into the conversation &mdash; transparently, with no client-side setup.</p>
 
     <p style="margin-bottom:6px"><b>With go-llm-proxy configured:</b></p>
     <ul style="margin:0 0 12px 20px;font-size:.92rem;line-height:1.7">
@@ -400,7 +400,7 @@ select:focus,input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
     <h2>Images, PDFs &amp; Vision</h2>
     <p style="margin-bottom:10px">If you're pointing a coding assistant directly at vLLM or llama-server, image and PDF features silently fail on text-only models. You're limited to models with native vision support, or you lose screenshots, paste-image, and document reading entirely.</p>
 
-    <p style="margin-bottom:6px"><a href="https://github.com/yatesdr/go-llm-proxy">go-llm-proxy</a> is a free, open-source single binary you run alongside your backend. It sits between your coding assistant and your inference server and handles this transparently:</p>
+    <p style="margin-bottom:6px"><a href="https://github.com/eidonix-ai/go-llm-proxy">go-llm-proxy</a> is a free, open-source single binary you run alongside your backend. It sits between your coding assistant and your inference server and handles this transparently:</p>
     <ul style="margin:0 0 12px 20px;font-size:.92rem;line-height:1.7">
       <li>Images are routed to a vision model on your own hardware, described as text, and passed to your main model</li>
       <li>PDFs are text-extracted locally. Scanned pages fall back to an OCR model you choose</li>
@@ -418,7 +418,7 @@ select:focus,input:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 
         <span id="counterValue">0</span> configs generated
       </span>
     </div>
-    Built for the local LLM community. <a href="https://github.com/yatesdr/go-llm-proxy" style="color:var(--blue)">go-llm-proxy on GitHub</a>
+    Built for the local LLM community. <a href="https://github.com/eidonix-ai/go-llm-proxy" style="color:var(--blue)">go-llm-proxy on GitHub</a>
   </div>
 
 </div>

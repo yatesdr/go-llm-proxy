@@ -127,6 +127,7 @@ func TestAllowedPaths(t *testing.T) {
 		"/v1/rerank",
 		"/v1/decisions",
 		"/v1/images/generations",
+		"/v1/images/edits",
 		"/v1/audio/transcriptions",
 		"/v1/audio/translations",
 		"/v1/audio/speech",

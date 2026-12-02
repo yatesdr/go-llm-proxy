@@ -122,7 +122,7 @@
                 <a href="#features">Features</a>
                 <a href="#quickstart">Quick Start</a>
                 <a href="configure.html">Config Generator</a>
-                <a href="https://github.com/yatesdr/go-llm-proxy" target="_blank" rel="noopener">GitHub</a>
+                <a href="https://github.com/eidonix-ai/go-llm-proxy" target="_blank" rel="noopener">GitHub</a>
             </nav>
         </div>
     </header>
@@ -133,8 +133,8 @@
                 <h1>Connect coding agents to any model</h1>
                 <p class="subtitle">A protocol-translating proxy that connects Claude Code, Codex, OpenCode, and Qwen Code to local and upstream models, injecting the tools you expect.</p>
                 <div class="cta">
-                    <a href="https://github.com/yatesdr/go-llm-proxy/releases" class="btn btn-primary">Download</a>
-                    <a href="https://github.com/yatesdr/go-llm-proxy" class="btn btn-secondary">View Source</a>
+                    <a href="https://github.com/eidonix-ai/go-llm-proxy/releases" class="btn btn-primary">Download</a>
+                    <a href="https://github.com/eidonix-ai/go-llm-proxy" class="btn btn-secondary">View Source</a>
                 </div>
                 <div class="hero-badges">
                     <span class="hero-badge">MIT License</span>
@@ -295,7 +295,7 @@
                             <td class="na">N/A</td>
                         </tr>
 
-                        <tr class="matrix-section"><td colspan="5">Proxy-side processing (<a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/pipeline.md" style="text-transform:none;font-weight:400;letter-spacing:0">details</a>)</td></tr>
+                        <tr class="matrix-section"><td colspan="5">Proxy-side processing (<a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/pipeline.md" style="text-transform:none;font-weight:400;letter-spacing:0">details</a>)</td></tr>
                         <tr>
                             <td>Web search (Tavily / Brave)</td>
                             <td class="y">&#10003; proxy</td>
@@ -356,15 +356,15 @@
                         </tr>
                         <tr>
                             <td>Setup guide</td>
-                            <td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/claude-code.md">Claude Code</a></td>
-                            <td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/codex.md">Codex CLI</a></td>
-                            <td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/opencode.md">OpenCode</a></td>
-                            <td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/qwen-code.md">Qwen Code</a></td>
+                            <td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/claude-code.md">Claude Code</a></td>
+                            <td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/codex.md">Codex CLI</a></td>
+                            <td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/opencode.md">OpenCode</a></td>
+                            <td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/qwen-code.md">Qwen Code</a></td>
                         </tr>
                     </tbody>
                 </table>
 
-                <p style="margin-top:16px;font-size:13px;color:var(--muted)">Web search intercepts server-side search tool calls, executes them via <a href="https://tavily.com">Tavily</a>, and injects results back into the conversation. Image description routes user-attached images to a vision model; tool output images (PDF pages, screenshots) are routed to a dedicated OCR model for text extraction. PDF text extraction runs locally in pure Go; scanned PDFs fall back to the OCR model. All results are cached by content hash for instant follow-up turns. See the <a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/pipeline.md">pipeline documentation</a> for full details.</p>
+                <p style="margin-top:16px;font-size:13px;color:var(--muted)">Web search intercepts server-side search tool calls, executes them via <a href="https://tavily.com">Tavily</a>, and injects results back into the conversation. Image description routes user-attached images to a vision model; tool output images (PDF pages, screenshots) are routed to a dedicated OCR model for text extraction. PDF text extraction runs locally in pure Go; scanned PDFs fall back to the OCR model. All results are cached by content hash for instant follow-up turns. See the <a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/pipeline.md">pipeline documentation</a> for full details.</p>
             </div>
         </section>
 
@@ -490,13 +490,13 @@ docker compose -f docker/docker-compose.yml up -d</div>
             <div class="container">
                 <h2>Documentation</h2>
                 <table>
-                    <tr><td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/config-reference.md">Configuration reference</a></td><td>All config fields, modes, and examples</td></tr>
-                    <tr><td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/claude-code.md">Claude Code guide</a></td><td>Messages API translation, tool calling, web search</td></tr>
-                    <tr><td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/codex.md">Codex CLI guide</a></td><td>Responses API translation, compaction, context windows</td></tr>
-                    <tr><td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/pipeline.md">Processing pipeline</a></td><td>Image description, PDF OCR, web search &mdash; per-client behavior</td></tr>
-                    <tr><td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/docker.md">Docker deployment</a></td><td>One config file, one command</td></tr>
-                    <tr><td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/qdrant.md">Qdrant proxy</a></td><td>Vector database proxy with app key auth and data isolation</td></tr>
-                    <tr><td><a href="https://github.com/yatesdr/go-llm-proxy/blob/main/docs/security.md">Security</a></td><td>Hardening, rate limiting, deployment recommendations</td></tr>
+                    <tr><td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/config-reference.md">Configuration reference</a></td><td>All config fields, modes, and examples</td></tr>
+                    <tr><td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/claude-code.md">Claude Code guide</a></td><td>Messages API translation, tool calling, web search</td></tr>
+                    <tr><td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/codex.md">Codex CLI guide</a></td><td>Responses API translation, compaction, context windows</td></tr>
+                    <tr><td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/pipeline.md">Processing pipeline</a></td><td>Image description, PDF OCR, web search &mdash; per-client behavior</td></tr>
+                    <tr><td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/docker.md">Docker deployment</a></td><td>One config file, one command</td></tr>
+                    <tr><td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/qdrant.md">Qdrant proxy</a></td><td>Vector database proxy with app key auth and data isolation</td></tr>
+                    <tr><td><a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/docs/security.md">Security</a></td><td>Hardening, rate limiting, deployment recommendations</td></tr>
                 </table>
             </div>
         </section>
@@ -506,9 +506,9 @@ docker compose -f docker/docker-compose.yml up -d</div>
         <div class="container">
             <p>Single binary. Three dependencies. No Redis, no runtime, no nonsense.</p>
             <p>
-                <a href="https://github.com/yatesdr/go-llm-proxy">GitHub</a> &middot;
-                <a href="https://github.com/yatesdr/go-llm-proxy/releases">Releases</a> &middot;
-                <a href="https://github.com/yatesdr/go-llm-proxy/blob/main/LICENSE">MIT License</a>
+                <a href="https://github.com/eidonix-ai/go-llm-proxy">GitHub</a> &middot;
+                <a href="https://github.com/eidonix-ai/go-llm-proxy/releases">Releases</a> &middot;
+                <a href="https://github.com/eidonix-ai/go-llm-proxy/blob/main/LICENSE">MIT License</a>
             </p>
         </div>
     </footer>
