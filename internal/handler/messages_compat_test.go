@@ -326,6 +326,38 @@ func TestCompat_ThinkingOffDropsDefaultReasoningEffort(t *testing.T) {
 	}
 }
 
+func TestCompat_ExtraBodyAndThinkingOff(t *testing.T) {
+	mc := config.ModelConfig{
+		ExtraBody: map[string]any{
+			"chat_template_kwargs": map[string]any{
+				"enable_thinking": true,
+				"clear_thinking":  false,
+			},
+		},
+		ThinkingOff: map[string]any{
+			"chat_template_kwargs": map[string]any{
+				"enable_thinking": false,
+			},
+		},
+	}
+
+	// Normal request gets extra_body defaults.
+	chatReq := map[string]any{"max_completion_tokens": 64}
+	applyModelOptions(chatReq, messagesRequest{}, &mc)
+	kw, _ := chatReq["chat_template_kwargs"].(map[string]any)
+	if kw["enable_thinking"] != true || kw["clear_thinking"] != false {
+		t.Fatalf("normal request chat_template_kwargs = %#v", kw)
+	}
+
+	// thinking.type == "disabled" lets thinking_off override enable_thinking while keeping sibling defaults.
+	chatReqOff := map[string]any{"max_completion_tokens": 64}
+	applyModelOptions(chatReqOff, messagesRequest{Thinking: json.RawMessage(`{"type":"disabled"}`)}, &mc)
+	kwOff, _ := chatReqOff["chat_template_kwargs"].(map[string]any)
+	if kwOff["enable_thinking"] != false || kwOff["clear_thinking"] != false {
+		t.Fatalf("thinking_off request chat_template_kwargs = %#v", kwOff)
+	}
+}
+
 func TestCompat_SamplingDefaultsDoNotOverrideClient(t *testing.T) {
 	temp, topP := 0.6, 0.95
 	maxNew := 8000

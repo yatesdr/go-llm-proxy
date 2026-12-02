@@ -299,6 +299,11 @@ type ModelConfig struct {
 	RewriteWebSearch string            `yaml:"rewrite_web_search,omitempty"` // "" (auto by protocol), "on", or "off"
 	Processors       *ProcessorsConfig `yaml:"processors"`                   // per-model processor overrides (nil = use global)
 	Defaults         *SamplingDefaults `yaml:"defaults"`                     // default sampling parameters (nil = use backend defaults)
+	// ExtraBody is a raw object merged as defaults into outgoing Chat
+	// Completions requests (client-supplied keys win; nested objects are
+	// deep-merged). Useful for backend-specific knobs like
+	// chat_template_kwargs: {enable_thinking: true}.
+	ExtraBody map[string]any `yaml:"extra_body,omitempty"`
 	// ThinkingOff is a raw object merged into the Chat Completions request
 	// when a Messages client (Claude Code) sends thinking.type "disabled".
 	// Backends spell "no reasoning" differently, so the operator supplies the
@@ -1115,10 +1120,23 @@ func ApplyUpstreamAuthHeaders(req *http.Request, m ModelConfig) {
 	}
 }
 
-// ApplySamplingDefaults injects default sampling parameters into a Chat Completions
-// request map. Only sets values that are not already present in the request.
-// This allows per-model defaults to be applied without overriding explicit user values.
+// HasRequestDefaults reports whether the model configures sampling defaults or
+// extra_body fields to inject into outgoing Chat Completions requests.
+func (m *ModelConfig) HasRequestDefaults() bool {
+	return m != nil && (m.Defaults != nil || len(m.ExtraBody) > 0)
+}
+
+// ApplySamplingDefaults injects default sampling parameters and extra_body
+// fields into a Chat Completions request map. Only sets values that are not
+// already present in the request (nested objects in extra_body are deep-merged
+// without overwriting client-supplied keys).
 func (m *ModelConfig) ApplySamplingDefaults(chatReq map[string]any) {
+	if m == nil {
+		return
+	}
+	if len(m.ExtraBody) > 0 {
+		mergeDefaultJSONObject(chatReq, m.ExtraBody)
+	}
 	if m.Defaults == nil {
 		return
 	}
@@ -1178,6 +1196,48 @@ func (m *ModelConfig) ApplySamplingDefaults(chatReq map[string]any) {
 
 	if len(applied) > 0 {
 		slog.Debug("applied sampling defaults", "model", m.Name, "params", applied)
+	}
+}
+
+// mergeDefaultJSONObject deep-merges src into dst without overwriting keys
+// already present in dst. Nested maps and slices are cloned so shared config
+// values are never mutated across requests.
+func mergeDefaultJSONObject(dst, src map[string]any) {
+	for k, v := range src {
+		if sv, ok := v.(map[string]any); ok {
+			if existing, exists := dst[k]; exists {
+				if dv, ok := existing.(map[string]any); ok {
+					mergeDefaultJSONObject(dv, sv)
+				}
+				continue
+			}
+			cp := make(map[string]any, len(sv))
+			mergeDefaultJSONObject(cp, sv)
+			dst[k] = cp
+			continue
+		}
+		if _, exists := dst[k]; !exists {
+			dst[k] = cloneJSONValue(v)
+		}
+	}
+}
+
+func cloneJSONValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		cp := make(map[string]any, len(x))
+		for k, val := range x {
+			cp[k] = cloneJSONValue(val)
+		}
+		return cp
+	case []any:
+		cp := make([]any, len(x))
+		for i, val := range x {
+			cp[i] = cloneJSONValue(val)
+		}
+		return cp
+	default:
+		return v
 	}
 }
 

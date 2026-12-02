@@ -603,6 +603,55 @@ func TestValidateConfig_AuthHeaderAndScheme(t *testing.T) {
 	}
 }
 
+func TestApplySamplingDefaults_ExtraBody(t *testing.T) {
+	model := &ModelConfig{
+		Name: "glm",
+		ExtraBody: map[string]any{
+			"chat_template_kwargs": map[string]any{
+				"enable_thinking": true,
+				"clear_thinking":  false,
+			},
+			"repetition_penalty": 1.05,
+		},
+	}
+
+	req1 := map[string]any{"model": "glm"}
+	model.ApplySamplingDefaults(req1)
+	kw1, _ := req1["chat_template_kwargs"].(map[string]any)
+	if kw1["enable_thinking"] != true || kw1["clear_thinking"] != false {
+		t.Fatalf("expected extra_body chat_template_kwargs merged, got %#v", req1["chat_template_kwargs"])
+	}
+	if req1["repetition_penalty"] != 1.05 {
+		t.Fatalf("expected repetition_penalty=1.05, got %v", req1["repetition_penalty"])
+	}
+
+	// Mutating req1's nested map must not mutate the shared config map.
+	kw1["enable_thinking"] = false
+	if orig := model.ExtraBody["chat_template_kwargs"].(map[string]any)["enable_thinking"]; orig != true {
+		t.Fatalf("shared ExtraBody map was mutated: %v", orig)
+	}
+
+	// Client-provided keys win, while sibling nested defaults still merge.
+	req2 := map[string]any{
+		"model": "glm",
+		"chat_template_kwargs": map[string]any{
+			"enable_thinking": false,
+		},
+		"repetition_penalty": 1.2,
+	}
+	model.ApplySamplingDefaults(req2)
+	kw2, _ := req2["chat_template_kwargs"].(map[string]any)
+	if kw2["enable_thinking"] != false {
+		t.Errorf("client enable_thinking overwritten: %v", kw2["enable_thinking"])
+	}
+	if kw2["clear_thinking"] != false {
+		t.Errorf("sibling clear_thinking default not merged: %v", kw2["clear_thinking"])
+	}
+	if req2["repetition_penalty"] != 1.2 {
+		t.Errorf("client repetition_penalty overwritten: %v", req2["repetition_penalty"])
+	}
+}
+
 func TestResolveModelName_GlobAndSuffix(t *testing.T) {
 	cfg := &Config{
 		Models: []ModelConfig{{Name: "big"}, {Name: "small"}, {Name: "claude-exact"}},

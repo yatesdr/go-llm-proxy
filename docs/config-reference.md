@@ -142,6 +142,7 @@ models:
 | `messages_mode` | no | `"auto"` | Messages API handling: `"auto"`, `"native"`, or `"translate"` (see [Messages mode](#messages-mode)) |
 | `context_window` | no | `0` | Max context tokens. `0` = auto-detect from backend at startup |
 | `defaults` | no | — | Default sampling parameters (see below) |
+| `extra_body` | no | — | Raw object merged as defaults into Chat Completions requests (nested maps deep-merged; client keys and `thinking_off` win), e.g. `chat_template_kwargs: {enable_thinking: true}` |
 
 ### Upstream auth behavior
 

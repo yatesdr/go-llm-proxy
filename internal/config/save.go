@@ -545,10 +545,13 @@ func (cs *ConfigStore) UpdateModel(originalName string, m ModelConfig) error {
 	for _, existing := range cur.Models {
 		if existing.Name == originalName {
 			found = true
-			// The admin form has no editor for thinking_off; keep what the
-			// operator wrote in the YAML file.
+			// The admin form has no editor for thinking_off or extra_body;
+			// keep what the operator wrote in the YAML file.
 			if len(m.ThinkingOff) == 0 {
 				m.ThinkingOff = existing.ThinkingOff
+			}
+			if len(m.ExtraBody) == 0 {
+				m.ExtraBody = existing.ExtraBody
 			}
 			break
 		}
@@ -988,6 +991,12 @@ func modelConfigNode(m ModelConfig) *yaml.Node {
 	}
 	if m.Processors != nil && (m.Processors.Vision != "" || m.Processors.OCR != "" || m.Processors.WebSearchKey != "") {
 		add("processors", processorsNode(*m.Processors))
+	}
+	if len(m.ExtraBody) > 0 {
+		node := &yaml.Node{}
+		if err := node.Encode(m.ExtraBody); err == nil {
+			add("extra_body", node)
+		}
 	}
 	if len(m.ThinkingOff) > 0 {
 		node := &yaml.Node{}

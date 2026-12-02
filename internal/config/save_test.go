@@ -539,3 +539,30 @@ func TestAuthHeaderRoundTrip(t *testing.T) {
 		t.Fatalf("auth fields lost after UpdateModel: (%q, %q)", m2.AuthHeaderName, m2.AuthScheme)
 	}
 }
+
+func TestExtraBodySurvivesUpdateModel(t *testing.T) {
+	fixture := `models:
+  - name: glm
+    backends:
+      - url: http://localhost:8000/v1
+    extra_body:
+      chat_template_kwargs:
+        enable_thinking: true
+`
+	cs := loadStore(t, writeFixture(t, fixture))
+	m := FindModel(cs.Get(), "glm")
+	kw, _ := m.ExtraBody["chat_template_kwargs"].(map[string]any)
+	if kw["enable_thinking"] != true {
+		t.Fatalf("extra_body not parsed: %#v", m.ExtraBody)
+	}
+	upd := *m
+	upd.ExtraBody = nil
+	if err := cs.UpdateModel("glm", upd); err != nil {
+		t.Fatalf("UpdateModel: %v", err)
+	}
+	m2 := FindModel(cs.Get(), "glm")
+	kw, _ = m2.ExtraBody["chat_template_kwargs"].(map[string]any)
+	if kw["enable_thinking"] != true {
+		t.Fatalf("extra_body lost on update: %#v", m2.ExtraBody)
+	}
+}

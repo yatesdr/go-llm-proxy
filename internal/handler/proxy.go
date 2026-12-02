@@ -198,8 +198,8 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Apply model's default sampling parameters to Chat Completions requests.
-	if isChatCompletions && model.Defaults != nil {
+	// Apply model's default sampling parameters and extra_body to Chat Completions requests.
+	if isChatCompletions && model.HasRequestDefaults() {
 		if parsedChatReq == nil {
 			if err := json.Unmarshal(body, &parsedChatReq); err != nil {
 				slog.Warn("failed to parse chat request for defaults", "error", err)

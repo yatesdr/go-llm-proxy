@@ -472,3 +472,42 @@ func TestMessagesAndResponsesCustomUpstreamAuthHeader(t *testing.T) {
 		}
 	}
 }
+
+func TestProxyExtraBodyDefaults(t *testing.T) {
+	var captured map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&captured)
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"id":"chatcmpl-1","choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
+	}))
+	defer ts.Close()
+
+	cs := config.NewTestConfigStore(&config.Config{
+		Models: []config.ModelConfig{{
+			Name:    "glm-5.1",
+			Model:   "glm-5.1",
+			Backend: ts.URL + "/v1",
+			Timeout: 30,
+			ExtraBody: map[string]any{
+				"chat_template_kwargs": map[string]any{
+					"enable_thinking": true,
+				},
+			},
+		}},
+	})
+	proxy := NewProxyHandler(cs, nil, nil)
+
+	body := `{"model":"glm-5.1","messages":[{"role":"user","content":"Hi"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	proxy.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	kw, _ := captured["chat_template_kwargs"].(map[string]any)
+	if kw["enable_thinking"] != true {
+		t.Fatalf("expected chat_template_kwargs.enable_thinking=true, got %#v", captured["chat_template_kwargs"])
+	}
+}
